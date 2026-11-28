@@ -1,0 +1,64 @@
+"""Settings, read from environment variables (or a .env file) at call time."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+try:  # optional
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:  # pragma: no cover
+    pass
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _env(name: str, default: str) -> str:
+    return os.getenv(name, default)
+
+
+@dataclass
+class Settings:
+    db_path: str = field(default_factory=lambda: _env("TERMINAL_DB", str(ROOT / "data" / "terminal.db")))
+    cache_dir: str = field(default_factory=lambda: _env("TERMINAL_CACHE", str(ROOT / "data" / "cache")))
+    pdf_dir: str = field(default_factory=lambda: _env("TERMINAL_PDFS", str(ROOT / "data" / "pdfs")))
+
+    # Execution
+    mode: str = field(default_factory=lambda: _env("TRADING_MODE", "PAPER").upper())
+    capital: float = field(default_factory=lambda: float(_env("CAPITAL", "500000")))
+    risk_per_trade_pct: float = field(default_factory=lambda: float(_env("RISK_PER_TRADE_PCT", "1.0")))
+    max_position_pct: float = field(default_factory=lambda: float(_env("MAX_POSITION_PCT", "20")))
+    max_open_positions: int = field(default_factory=lambda: int(_env("MAX_OPEN_POSITIONS", "5")))
+    max_daily_loss_pct: float = field(default_factory=lambda: float(_env("MAX_DAILY_LOSS_PCT", "2.0")))
+    max_orders_per_sec: float = field(default_factory=lambda: float(_env("MAX_ORDERS_PER_SEC", "5")))
+    min_paper_days: int = field(default_factory=lambda: int(_env("MIN_PAPER_DAYS", "30")))
+    slippage_bps: float = field(default_factory=lambda: float(_env("SLIPPAGE_BPS", "10")))
+    limit_buffer_pct: float = field(default_factory=lambda: float(_env("LIMIT_BUFFER_PCT", "0.3")))
+    order_tag: str = field(default_factory=lambda: _env("ORDER_TAG", "minibbg")[:20])
+    kill_file: str = field(default_factory=lambda: _env("KILL_FILE", str(ROOT / "data" / "KILL_SWITCH")))
+
+    # Kite
+    kite_api_key: str = field(default_factory=lambda: _env("KITE_API_KEY", ""))
+    kite_api_secret: str = field(default_factory=lambda: _env("KITE_API_SECRET", ""))
+    kite_static_ip: str = field(default_factory=lambda: _env("KITE_STATIC_IP", ""))
+    kite_algo_id: str = field(default_factory=lambda: _env("KITE_ALGO_ID", ""))
+    kite_token_file: str = field(default_factory=lambda: _env("KITE_TOKEN_FILE", str(ROOT / "data" / ".kite_token.json")))
+
+    # Alerts / LLM
+    telegram_bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN", ""))
+    telegram_chat_id: str = field(default_factory=lambda: _env("TELEGRAM_CHAT_ID", ""))
+    use_llm: bool = field(default_factory=lambda: _env("USE_LLM", "0") == "1")
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "claude-opus-5-5"))
+    alert_days_default: int = field(default_factory=lambda: int(_env("ALERT_DAYS", "5")))
+
+    def ensure_dirs(self) -> None:
+        for p in (Path(self.db_path).parent, Path(self.cache_dir), Path(self.pdf_dir)):
+            p.mkdir(parents=True, exist_ok=True)
+
+
+def get_settings() -> Settings:
+    s = Settings()
+    s.ensure_dirs()
+    return s

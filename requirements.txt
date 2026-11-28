@@ -1,0 +1,16 @@
+requests>=2.31
+pandas>=2.2
+numpy>=1.26
+pdfplumber>=0.11
+pydantic>=2.6
+fastapi>=0.110
+uvicorn>=0.29
+apscheduler>=3.10,<4
+streamlit>=1.35
+altair>=5
+python-dotenv>=1.0
+kiteconnect>=5.0
+anthropic>=0.80
+# dev
+pytest>=8
+reportlab>=4   # only used by tests to build a sample results PDF
