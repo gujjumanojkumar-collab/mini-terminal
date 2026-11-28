@@ -156,6 +156,60 @@ CREATE TABLE IF NOT EXISTS macro (
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
+CREATE TABLE IF NOT EXISTS pending_orders (      -- Jarvis human-in-the-loop queue
+    id          TEXT PRIMARY KEY,
+    session_id  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    code        TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('PENDING','CONFIRMED','CANCELLED','EXPIRED','REJECTED','FAILED')),
+    mode        TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    exchange    TEXT NOT NULL DEFAULT 'NSE',
+    side        TEXT NOT NULL,
+    order_type  TEXT NOT NULL,
+    qty         INTEGER NOT NULL,
+    price       REAL NOT NULL,
+    stop        REAL NOT NULL,
+    target      REAL,
+    risk_rupees REAL,
+    readback    TEXT NOT NULL,
+    source_text TEXT,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    confirmed_via TEXT,
+    decided_at  TEXT,
+    result      TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gtt_entries (         -- paper GTT buy triggers waiting for price
+    id          INTEGER PRIMARY KEY,
+    mode        TEXT NOT NULL,
+    strategy_id TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    exchange    TEXT NOT NULL,
+    product     TEXT NOT NULL,
+    trigger     REAL NOT NULL,
+    direction   TEXT NOT NULL DEFAULT 'UP',      -- fire when price goes UP through / DOWN through trigger
+    qty         INTEGER NOT NULL DEFAULT 0,
+    stop        REAL NOT NULL,
+    target      REAL,
+    status      TEXT NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE / TRIGGERED / CANCELLED
+    broker_gtt_id INTEGER,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    triggered_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS agent_log (           -- every Jarvis exchange, for audit
+    id         INTEGER PRIMARY KEY,
+    ts         TEXT NOT NULL DEFAULT (datetime('now')),
+    session_id TEXT,
+    channel    TEXT,
+    agent      TEXT,
+    text_in    TEXT,
+    intent     TEXT,
+    speech_out TEXT
+);
+
 CREATE TABLE IF NOT EXISTS positions (
     id            INTEGER PRIMARY KEY,
     mode          TEXT NOT NULL CHECK (mode IN ('PAPER','LIVE')),
@@ -212,6 +266,8 @@ def connect(path: str) -> sqlite3.Connection:
 
 MIGRATIONS = {  # table -> columns added after v0.1 (CREATE TABLE IF NOT EXISTS won't add them)
     "price_bars": {"deliv_qty": "REAL", "deliv_pct": "REAL", "source": "TEXT"},
+    "filings": {"bullets": "TEXT"},            # Scanner agent's 3-bullet summary (JSON list)
+    "watchlist": {"name": "TEXT"},             # company name, so Jarvis understands "Coal India"
 }
 
 

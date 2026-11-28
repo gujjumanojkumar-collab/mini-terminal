@@ -59,6 +59,24 @@ class Settings:
     llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "claude-opus-5-5"))
     alert_days_default: int = field(default_factory=lambda: int(_env("ALERT_DAYS", "5")))
 
+    # Jarvis (voice agent) - everything free / local
+    jarvis_llm: str = field(default_factory=lambda: _env("JARVIS_LLM", "none").lower())  # none | ollama
+    ollama_url: str = field(default_factory=lambda: _env("OLLAMA_URL", "http://localhost:11434/v1"))
+    ollama_model: str = field(default_factory=lambda: _env("OLLAMA_MODEL", "qwen2.5:3b"))
+    confirm_ttl_sec: int = field(default_factory=lambda: int(_env("CONFIRM_TTL_SEC", "120")))
+    max_price_deviation_pct: float = field(default_factory=lambda: float(_env("MAX_PRICE_DEVIATION_PCT", "15")))
+    voice_atr_stop_mult: float = field(default_factory=lambda: float(_env("VOICE_ATR_STOP_MULT", "2")))
+    max_stop_pct: float = field(default_factory=lambda: float(_env("MAX_STOP_PCT", "10")))
+    min_stop_pct: float = field(default_factory=lambda: float(_env("MIN_STOP_PCT", "0.5")))
+    stt_model: str = field(default_factory=lambda: _env("STT_MODEL", "small.en"))  # tiny.en/base.en/small.en/medium.en
+    stt_device: str = field(default_factory=lambda: _env("STT_DEVICE", "cpu"))
+    stt_compute: str = field(default_factory=lambda: _env("STT_COMPUTE", "int8"))
+    tts_lang: str = field(default_factory=lambda: _env("TTS_LANG", "b"))  # Kokoro: a=US English, b=UK English, h=Hindi
+    tts_voice: str = field(default_factory=lambda: _env("TTS_VOICE", "bm_george"))
+    tts_speed: float = field(default_factory=lambda: float(_env("TTS_SPEED", "1.05")))
+    wakeword_model: str = field(default_factory=lambda: _env("WAKEWORD_MODEL", "hey_jarvis"))
+    wakeword_threshold: float = field(default_factory=lambda: float(_env("WAKEWORD_THRESHOLD", "0.5")))
+
     def ensure_dirs(self) -> None:
         for p in (Path(self.db_path).parent, Path(self.cache_dir), Path(self.pdf_dir)):
             p.mkdir(parents=True, exist_ok=True)

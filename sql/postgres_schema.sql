@@ -156,3 +156,27 @@ CREATE TABLE IF NOT EXISTS fetch_log (
 );
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+
+-- ---------------------------------------------------------------- Jarvis
+ALTER TABLE filings ADD COLUMN IF NOT EXISTS bullets JSONB;
+ALTER TABLE watchlist ADD COLUMN IF NOT EXISTS name TEXT;
+
+CREATE TABLE IF NOT EXISTS pending_orders (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL, expires_at TIMESTAMPTZ NOT NULL,
+    code TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('PENDING','CONFIRMED','CANCELLED','EXPIRED','REJECTED','FAILED')),
+    mode TEXT NOT NULL, symbol TEXT NOT NULL, exchange TEXT NOT NULL DEFAULT 'NSE', side TEXT NOT NULL, order_type TEXT NOT NULL,
+    qty INT NOT NULL, price NUMERIC(12,2) NOT NULL, stop NUMERIC(12,2) NOT NULL, target NUMERIC(12,2), risk_rupees NUMERIC(12,2),
+    readback TEXT NOT NULL, source_text TEXT, attempts INT NOT NULL DEFAULT 0, confirmed_via TEXT, decided_at TIMESTAMPTZ, result TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gtt_entries (
+    id SERIAL PRIMARY KEY, mode TEXT NOT NULL, strategy_id TEXT NOT NULL, symbol TEXT NOT NULL, exchange TEXT NOT NULL,
+    product TEXT NOT NULL, trigger NUMERIC(12,2) NOT NULL, direction TEXT NOT NULL DEFAULT 'UP', qty INT NOT NULL DEFAULT 0,
+    stop NUMERIC(12,2) NOT NULL, target NUMERIC(12,2), status TEXT NOT NULL DEFAULT 'ACTIVE', broker_gtt_id BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), triggered_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS agent_log (
+    id BIGSERIAL PRIMARY KEY, ts TIMESTAMPTZ NOT NULL DEFAULT now(), session_id TEXT, channel TEXT, agent TEXT,
+    text_in TEXT, intent JSONB, speech_out TEXT
+);

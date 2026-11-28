@@ -55,6 +55,10 @@ class PaperBroker:
     def cancel_gtt(self, gtt_id) -> None:
         return None
 
+    def place_gtt_buy(self, symbol, exchange, qty, last_price, trigger, limit_price, product) -> int:
+        self._gtt += 1
+        return int(time.time()) * 1000 + self._gtt  # simulated; bridge.monitor_paper() fires it
+
 
 class KiteBroker:
     """Zerodha Kite Connect. Needs KITE_API_KEY and a fresh access token (scripts/kite_login.py)."""
@@ -195,6 +199,21 @@ class KiteBroker:
             orders=legs,
         )
         return gtt_id
+
+    def place_gtt_buy(self, symbol, exchange, qty, last_price, trigger, limit_price, product) -> int:
+        """Phase 2: GTT single-trigger BUY. Fires when LTP crosses `trigger`; sends a LIMIT buy."""
+        self.assert_static_ip()
+        k = self.kite
+        r = k.place_gtt(
+            trigger_type=k.GTT_TYPE_SINGLE,
+            tradingsymbol=symbol,
+            exchange=exchange,
+            trigger_values=[trigger],
+            last_price=last_price,
+            orders=[{"exchange": exchange, "tradingsymbol": symbol, "transaction_type": "BUY", "quantity": qty,
+                     "order_type": "LIMIT", "product": product, "price": limit_price}],
+        )
+        return int(r["trigger_id"])
 
     def cancel_gtt(self, gtt_id) -> None:
         self.kite.delete_gtt(gtt_id)

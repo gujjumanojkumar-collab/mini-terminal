@@ -21,6 +21,12 @@ from terminal.config import get_settings  # noqa: E402
 SYMBOLS = {"DEMOA": 450, "DEMOB": 1650, "DEMOC": 230, "DEMOD": 3100, "DEMOE": 780}
 
 
+def _weekday(d: date) -> date:
+    while d.weekday() >= 5:  # exchanges don't schedule ex-dates or meetings on weekends
+        d += timedelta(days=1)
+    return d
+
+
 def make_prices(sym: str, start_price: float, days: int, rng: np.random.Generator) -> pd.DataFrame:
     idx = pd.bdate_range(end=pd.Timestamp.today().normalize() - pd.Timedelta(days=1), periods=days)
     regime = np.repeat(rng.normal(0.0004, 0.0012, size=days // 60 + 1), 60)[:days]
@@ -73,7 +79,7 @@ def main(days: int = 750, db_path: str | None = None) -> None:
             ), or_ignore=True)
 
         # upcoming events (made up)
-        ex = date.today() + timedelta(days=int(rng.integers(2, 25)))
+        ex = _weekday(date.today() + timedelta(days=int(rng.integers(2, 25))))
         amt = round(float(rng.uniform(1, 20)), 2)
         last = float(bars.close.iloc[-1])
         db.insert(conn, "dividend_calendar", dict(
@@ -81,7 +87,7 @@ def main(days: int = 750, db_path: str | None = None) -> None:
             dividend_type="INTERIM", amount_per_share=amt, ex_date=ex.isoformat(), record_date=ex.isoformat(),
             yield_at_ex_pct=round(100 * amt / last, 3),
         ), or_ignore=True)
-        bm = date.today() + timedelta(days=int(rng.integers(1, 30)))
+        bm = _weekday(date.today() + timedelta(days=int(rng.integers(1, 30))))
         db.insert(conn, "dividend_calendar", dict(
             symbol=sym, exchange="NSE", event_type="BOARD_MEETING",
             purpose="Financial Results / Dividend (DEMO)", meeting_date=bm.isoformat(),

@@ -53,13 +53,44 @@ button.primary{background:var(--accent);color:#111;border:0;border-radius:6px;pa
 .pill{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel2);font-size:12px}
 footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
 @media (max-width:600px){main{padding:12px} .chart{height:220px}}
+
+/* ---------- Jarvis */
+.jv-controls{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#jvBtn{background:var(--accent);color:#111;border:0;border-radius:99px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:42px;touch-action:none;user-select:none}
+#jvBtn.rec{background:var(--down);color:#fff;animation:pulse 1s infinite}
+#jvBtn.busy{opacity:.7}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(255,107,107,.25)}}
+.switch{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);cursor:pointer;flex-direction:row}
+.switch input{min-height:0;width:18px;height:18px;accent-color:var(--accent)}
+.mic-live{color:var(--down);font-size:12px}
+#jv{position:fixed;right:16px;bottom:16px;width:min(560px,calc(100vw - 32px));max-height:min(78vh,720px);overflow:auto;
+  background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:14px;z-index:20;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#jv[hidden]{display:none}
+#jv .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#jv .top b{color:var(--accent)}
+#jv .x{background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer;min-height:40px;min-width:40px}
+#jv .you{color:var(--muted);margin:8px 0 4px}
+#jv .say{font-size:15px;line-height:1.5;margin:4px 0 10px}
+#jv form{display:flex;gap:8px;margin-top:10px} #jv form input{flex:1}
+.pend{border:1px solid var(--warn);border-radius:10px;padding:12px;margin:10px 0;background:#2a2110}
+.pend h3{margin:0 0 6px;font-size:14px;color:var(--warn)}
+.pend .btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.pend button{border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:700;cursor:pointer;min-height:44px}
+.pend .ok{background:var(--up);color:#06140c} .pend .no{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+.code{font-size:20px;letter-spacing:4px;color:var(--text)}
+#jv table{margin-top:6px} #jv h4{margin:12px 0 4px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
 </style>
 </head>
 <body>
 <header>
   <h1>Mini Terminal <span>NSE/BSE</span></h1>
   <span id="dataset" class="badge">loading…</span>
-  <span class="badge">read-only · paper mode</span>
+  <span class="badge" id="modeBadge">paper mode</span>
+  <div class="jv-controls">
+    <label class="switch" title="Listen for 'Hey Jarvis' (mic stays on while enabled)"><input type="checkbox" id="jvHands"> Hands-free</label>
+    <span class="mic-live" id="jvLive" hidden>● mic on</span>
+    <button id="jvBtn" type="button" aria-label="Talk to Jarvis (hold to talk, or tap to start and stop)">🎙 Talk to Jarvis</button>
+  </div>
 </header>
 <nav role="tablist" id="tabs"></nav>
 <main>
@@ -126,6 +157,14 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
     </div>
   </section>
 </main>
+<aside id="jv" hidden aria-live="polite">
+  <div class="top"><b>JARVIS</b><span class="muted" id="jvEngine"></span><button class="x" id="jvClose" aria-label="Close">×</button></div>
+  <div class="you" id="jvYou"></div>
+  <div class="say" id="jvSay">Hold the button and ask: "give me my morning briefing".</div>
+  <div id="jvPend"></div>
+  <div id="jvDetail"></div>
+  <form id="jvForm"><input id="jvText" placeholder="…or type a command" autocomplete="off" maxlength="500"><button class="primary">Ask</button></form>
+</aside>
 <footer>Personal research tool · not investment advice · demo data is made up and uses fake symbols (DEMOA…)</footer>
 
 <script>
@@ -324,9 +363,186 @@ loaders.system = async () => {
   } catch (e) { fail($("#srcTbl"), e); }
 };
 
+
+// ======================================================= Jarvis (voice co-pilot)
+const JV = {
+  session: (() => { try { let s = localStorage.getItem("jv_session"); if (!s) { s = crypto.randomUUID().slice(0, 12); localStorage.setItem("jv_session", s); } return s; } catch { return "web"; } })(),
+  status: {stt: false, tts: false, wake: false, websocket: false}, ws: null, rec: null, chunks: [], recording: false,
+  hands: null, timer: null,
+};
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function jvOpen() { $("#jv").hidden = false; }
+function jvSay(text, wavBlob) {
+  jvOpen();
+  $("#jvSay").textContent = text;
+  if (wavBlob) { const a = new Audio(URL.createObjectURL(wavBlob)); a.play().catch(() => browserSpeak(text)); return; }
+  browserSpeak(text);
+}
+function browserSpeak(text) {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/₹\s?([\d,.]+)/g, "$1 rupees").replace(/\bGTT\b/g, "G T T"));
+  const v = speechSynthesis.getVoices().find(v => /en-IN/i.test(v.lang)) || speechSynthesis.getVoices().find(v => /^en/i.test(v.lang));
+  if (v) u.voice = v;
+  u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+function jvRender(reply, transcript) {
+  jvOpen();
+  if (transcript) $("#jvYou").textContent = "You: " + transcript;
+  const d = $("#jvDetail");
+  d.innerHTML = (reply.tables || []).map((t, i) => `<h4>${esc(t.title)}</h4><div class="tbl"><table id="jvT${i}"></table></div>`).join("") +
+    ((reply.citations || []).length ? `<h4>Sources</h4>` + reply.citations.map(c => `<div><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.label)}</a></div>`).join("") : "");
+  (reply.tables || []).forEach((t, i) => table($("#jvT" + i), t.columns.map((h, j) => ({h, f: r => esc(r[j] ?? "—")})), t.rows));
+  jvPending(reply.pending);
+}
+function jvPending(p) {
+  clearInterval(JV.timer);
+  const box = $("#jvPend");
+  if (!p) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="pend"><h3>⚠ ${esc(p.mode)} order awaiting confirmation</h3>
+    <div>${esc(p.order_type)} BUY <b>${esc(p.qty)}</b> × <b>${esc(p.symbol)}</b> @ ₹${fmt(p.price)} · stop ₹${fmt(p.stop)}${p.target ? " · target ₹" + fmt(p.target) : ""} · risk ₹${fmt(p.risk_rupees, 0)}</div>
+    <div style="margin-top:6px">Say <b>"confirm <span class="code">${esc(p.code.split("").join(" "))}</span>"</b> or tap below. <span id="jvLeft" class="muted"></span></div>
+    <div class="btns"><button class="ok" id="jvOk">Confirm ${esc(p.symbol)} order</button><button class="no" id="jvNo">Cancel</button></div></div>`;
+  const end = new Date(p.expires_at).getTime();
+  const tick = () => { const s = Math.round((end - Date.now()) / 1000); $("#jvLeft") && ($("#jvLeft").textContent = s > 0 ? `· expires in ${s}s` : "· expired");
+    if (s <= 0) { clearInterval(JV.timer); $("#jvOk") && ($("#jvOk").disabled = true); } };
+  tick(); JV.timer = setInterval(tick, 1000);
+  $("#jvOk").onclick = () => jvConfirm(p);
+  $("#jvNo").onclick = () => jvCancel();
+}
+async function jvConfirm(p) {
+  if (JV.ws?.readyState === 1) return JV.ws.send(JSON.stringify({type: "confirm", pending_id: p.id, code: p.code}));
+  try { const r = await api("/agent/confirm", {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({session_id: JV.session, pending_id: p.id, code: p.code})}); jvRender(r); jvSay(r.speech); }
+  catch (e) { jvSay("Confirmation failed: " + e.message); }
+}
+async function jvCancel() {
+  if (JV.ws?.readyState === 1) return JV.ws.send(JSON.stringify({type: "cancel"}));
+  try { const r = await api("/agent/cancel", {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({session_id: JV.session})}); jvRender(r); jvSay(r.speech); } catch (e) { jvSay(e.message); }
+}
+async function jvAskText(text, channel = "text") {
+  if (!text) return;
+  jvOpen(); $("#jvYou").textContent = "You: " + text; $("#jvSay").textContent = "…";
+  if (JV.ws?.readyState === 1) return JV.ws.send(JSON.stringify({type: "text", text, channel}));
+  try { const r = await api("/agent/ask", {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({text, session_id: JV.session, channel})}); jvRender(r, text); jvSay(r.speech); }
+  catch (e) { jvSay("Sorry, that failed: " + e.message); }
+}
+
+// ---- WebSocket to the local voice pipeline (not available on serverless hosting)
+function jvConnect() {
+  return new Promise(resolve => {
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/voice/ws");
+    ws.binaryType = "blob";
+    let last = null;
+    ws.onopen = () => { ws.send(JSON.stringify({type: "hello", session_id: JV.session, tts: true})); };
+    ws.onmessage = ev => {
+      if (ev.data instanceof Blob) { if (last) jvSay(last.speech, ev.data); last = null; return; }
+      const m = JSON.parse(ev.data);
+      if (m.type === "ready") { JV.ws = ws; resolve(ws); }
+      else if (m.type === "transcript") { jvOpen(); $("#jvYou").textContent = "You: " + m.text; $("#jvSay").textContent = "…"; }
+      else if (m.type === "wake") { jvOpen(); $("#jvSay").textContent = "Yes? I'm listening…"; }
+      else if (m.type === "reply") { jvRender(m.reply); if (m.audio) { last = m.reply; $("#jvSay").textContent = m.reply.speech; } else jvSay(m.reply.speech); $("#jvBtn").classList.remove("busy"); }
+      else if (m.type === "error") { jvSay(m.message); $("#jvBtn").classList.remove("busy"); }
+      else if (m.type === "handsfree") { $("#jvLive").hidden = !m.on; }
+    };
+    ws.onerror = () => resolve(null);
+    ws.onclose = () => { if (JV.ws === ws) JV.ws = null; };
+    setTimeout(() => resolve(JV.ws), 4000);
+  });
+}
+
+// ---- Push-to-talk: local faster-whisper if available, else browser Web Speech API
+async function jvStart() {
+  if (JV.recording) return;
+  speechSynthesis?.cancel();
+  jvOpen(); $("#jvSay").textContent = "Listening…";
+  if (JV.status.stt && JV.ws?.readyState === 1 && window.MediaRecorder) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}});
+      JV.chunks = [];
+      JV.rec = new MediaRecorder(stream);
+      JV.rec.ondataavailable = e => e.data.size && JV.chunks.push(e.data);
+      JV.rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); const b = new Blob(JV.chunks, {type: JV.rec.mimeType});
+        if (b.size > 2000) { $("#jvBtn").classList.add("busy"); JV.ws.send(b); jvOpen(); $("#jvSay").textContent = "Transcribing…"; } };
+      JV.rec.start(); JV.recording = true; $("#jvBtn").classList.add("rec"); $("#jvBtn").textContent = "● Listening… release to send";
+      return;
+    } catch (e) { jvSay("Microphone blocked: " + e.message); return; }
+  }
+  if (!SR) { jvOpen(); jvSay("Voice input isn't supported in this browser. Type your command below, or use Chrome or Edge."); return; }
+  const r = new SR(); r.lang = "en-IN"; r.interimResults = false; r.maxAlternatives = 1;
+  r.onresult = e => jvAskText(e.results[0][0].transcript, "voice");
+  r.onerror = e => jvSay(e.error === "not-allowed" ? "Microphone permission denied." : "I didn't catch that.");
+  r.onend = jvStopUi;
+  JV.rec = r; r.start(); JV.recording = true; $("#jvBtn").classList.add("rec"); $("#jvBtn").textContent = "● Listening…";
+}
+function jvStopUi() { JV.recording = false; $("#jvBtn").classList.remove("rec"); $("#jvBtn").textContent = "🎙 Talk to Jarvis"; }
+function jvStop() { if (!JV.recording) return; try { JV.rec.stop(); } catch {} jvStopUi(); }
+
+// press-and-hold OR tap-to-toggle
+let jvDown = 0;
+$("#jvBtn").addEventListener("pointerdown", e => { e.preventDefault(); jvDown = Date.now(); if (JV.recording) jvStop(); else jvStart(); });
+$("#jvBtn").addEventListener("pointerup", () => { if (JV.recording && Date.now() - jvDown > 400) jvStop(); });
+$("#jvBtn").addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); JV.recording ? jvStop() : jvStart(); } });
+$("#jvClose").onclick = () => { $("#jv").hidden = true; speechSynthesis?.cancel(); };
+$("#jvForm").onsubmit = e => { e.preventDefault(); jvStop(); const t = $("#jvText").value.trim(); $("#jvText").value = ""; jvAskText(t); };
+
+// ---- Hands-free: openWakeWord on the local server, else browser keyword spotting ("Jarvis ...")
+// AudioWorklet: mic (usually 48 kHz float) -> 16 kHz int16, averaging each window (cheap anti-alias), 80 ms chunks
+const WORKLET = `class P extends AudioWorkletProcessor {
+  constructor() { super(); this.ratio = sampleRate / 16000; this.t = 0; this.sum = 0; this.n = 0; this.out = []; }
+  process(inputs) {
+    const ch = inputs[0][0]; if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this.sum += ch[i]; this.n++; this.t += 1;
+      if (this.t >= this.ratio) { this.t -= this.ratio; const v = Math.max(-1, Math.min(1, this.sum / this.n));
+        this.out.push(v < 0 ? v * 32768 : v * 32767); this.sum = 0; this.n = 0; }
+    }
+    if (this.out.length >= 1280) { const a = new Int16Array(this.out); this.out = []; this.port.postMessage(a.buffer, [a.buffer]); }
+    return true;
+  }
+}
+registerProcessor("pcm16k", P);`;
+async function jvHandsOn() {
+  if (JV.status.wake && JV.status.stt && JV.ws?.readyState === 1) {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}});
+    const ctx = new AudioContext();
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: "text/javascript"})));
+    const node = new AudioWorkletNode(ctx, "pcm16k");
+    node.port.onmessage = e => JV.ws?.readyState === 1 && JV.ws.send(e.data);
+    ctx.createMediaStreamSource(stream).connect(node);
+    JV.ws.send(JSON.stringify({type: "handsfree", on: true}));
+    JV.hands = {stop: () => { JV.ws?.send(JSON.stringify({type: "handsfree", on: false})); stream.getTracks().forEach(t => t.stop()); ctx.close(); }};
+    $("#jvEngine").textContent = 'say "Hey Jarvis"';
+  } else if (SR) {
+    const r = new SR(); r.lang = "en-IN"; r.continuous = true; r.interimResults = false;
+    r.onresult = e => { const t = e.results[e.results.length - 1][0].transcript.trim();
+      const m = t.match(/\bjarvis\b[\s,]*(.*)$/i); if (m && m[1]) jvAskText(m[1], "voice"); };
+    let on = true; r.onend = () => on && r.start(); r.start();
+    JV.hands = {stop: () => { on = false; r.stop(); }};
+    $("#jvEngine").textContent = 'say "Jarvis, …" (browser)';
+  } else { $("#jvHands").checked = false; jvSay("Hands-free needs Chrome/Edge or the local voice server."); return; }
+  $("#jvLive").hidden = false;
+}
+function jvHandsOff() { JV.hands?.stop(); JV.hands = null; $("#jvLive").hidden = true; }
+$("#jvHands").onchange = async e => { try { e.target.checked ? await jvHandsOn() : jvHandsOff(); } catch (err) { e.target.checked = false; jvHandsOff(); jvSay("Mic error: " + err.message); } };
+
+async function jvInit(h) {
+  try { JV.status = await api("/voice/status"); } catch {}
+  if (JV.status.websocket) await jvConnect();
+  const ears = JV.status.stt ? "faster-whisper" : (SR ? "browser speech" : "typing only");
+  const voice = JV.status.tts ? "Kokoro" : "browser voice";
+  $("#jvEngine").textContent = `${ears} · ${voice}${JV.status.llm === "ollama" ? " · local LLM" : ""}`;
+  try { const p = await api("/agent/pending?session_id=" + JV.session); if (p) { jvOpen(); jvPending(p); $("#jvSay").textContent = p.readback; } } catch {}
+}
+
 (async () => {
   try {
     const h = await api("/health");
+    $("#modeBadge").textContent = h.readonly ? "read-only · paper mode" : `${h.mode.toLowerCase()} mode`;
     const b = $("#dataset");
     b.textContent = h.dataset === "demo" ? "DEMO DATA (made up)" : `snapshot ${String(h.generated_at || "").slice(0, 16)}`;
     if (h.dataset === "demo") b.classList.add("demo");
@@ -334,6 +550,7 @@ loaders.system = async () => {
   let start = "overview";
   try { start = localStorage.getItem("tab") || start; } catch {}
   show(sections.some(s => s.id === start) ? start : "overview");
+  jvInit();
 })();
 </script>
 </body>

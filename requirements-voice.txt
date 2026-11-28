@@ -1,0 +1,13 @@
+# Jarvis local voice stack (all free / open source). Optional: without these the
+# dashboard uses the browser's Web Speech API + SpeechSynthesis instead.
+#   pip install -r requirements-voice.txt
+# System packages: ffmpeg is NOT needed (faster-whisper decodes via PyAV);
+# Kokoro needs espeak-ng:  sudo apt install espeak-ng  |  brew install espeak-ng  |  Windows: espeak-ng .msi
+faster-whisper>=1.1       # speech-to-text, CPU int8; downloads the model on first use
+kokoro>=0.7               # Kokoro-82M text-to-speech (pulls in PyTorch, ~1 GB CPU wheels)
+soundfile>=0.12
+openwakeword>=0.6         # "Hey Jarvis" wake word
+onnxruntime>=1.17         # openWakeWord inference backend
+sounddevice>=0.4          # only for voice/jarvis_local.py (desktop hands-free)
+# optional local LLM for free-form phrasing (also install Ollama from ollama.com):
+pydantic-ai-slim[openai]>=1.0

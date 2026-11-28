@@ -8,6 +8,7 @@ A personal, lightweight "mini-Bloomberg" for Indian equities, built **only on fr
 4. **Backtester**: runs on **split/dividend-adjusted** candles (yfinance), so bonus and split days don't trigger false stop-losses. Full Indian charges and slippage.
 5. **Execution bridge**: built for **Kite Connect Personal (free)**, orders and GTT only. Stays in PAPER mode until you enable live trading. Ready for SEBI's retail algo rules (static IP, daily 2FA login, fewer than 10 orders per second, kill switch).
 6. **Macro panel**: repo rate, CPI and IIP (optional).
+7. **Jarvis voice co-pilot**: ask out loud for a morning briefing, a stock check or today's bulk deals. Jarvis can prepare paper GTT orders, but nothing is placed until you **say a 4-digit code or click Confirm**. Runs on free, local tools: faster-whisper, Kokoro-82M, openWakeWord, and optionally Ollama. See **[docs/JARVIS.md](docs/JARVIS.md)**.
 
 > This is a personal research tool, not investment advice. Backtests flatter strategies, so trust only out-of-sample and paper results after costs.
 
@@ -29,6 +30,7 @@ pip install -r requirements-local.txt
 cp .env.example .env
 python scripts/demo_data.py        # MADE-UP data, fake symbols DEMOA…DEMOE
 streamlit run ui/app.py            # dashboard at http://localhost:8501
+uvicorn terminal.server:app        # web dashboard + Jarvis at http://localhost:8000
 pytest                             # offline test suite
 ```
 
@@ -70,11 +72,13 @@ terminal/
   strategy/           costs, indicators, rules, backtester
   execution/          risk, brokers (Paper, Kite Personal), bridge
   jobs.py scheduler.py alerts.py api.py
+agents/               Jarvis: nlu, briefing, guardrail (confirm-before-trade), scanner, orchestrator
+voice/                faster-whisper STT, Kokoro TTS, openWakeWord, WebSocket/HTTP voice endpoints
 api/index.py          Vercel entry (read-only API under /api)
 public/index.html     Vercel dashboard
 ui/app.py             Streamlit dashboard (local)
 scripts/              demo_data.py, kite_login.py, export_snapshot.py
-docs/                 DATA_SOURCES.md, macro_manual.example.csv
+docs/                 DATA_SOURCES.md, JARVIS.md, macro_manual.example.csv
 ```
 
 ## Adding a paid feed later (no dashboard changes)

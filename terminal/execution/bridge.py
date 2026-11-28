@@ -146,6 +146,60 @@ class ExecutionBridge:
         )
         return {"ok": True, "position_id": pid, "qty": qty, "fill": fill, "gtt_id": gtt, "order_id": order_id}
 
+    # ------------------------------------------------------------------ GTT entries (used by Jarvis)
+    def preview_entry(self, symbol: str, entry: float, stop: float) -> int:
+        """Run every pre-trade check and return the share count, without placing anything."""
+        self.risk.pre_trade_check(symbol, "BUY")
+        if self.conn.execute("SELECT 1 FROM gtt_entries WHERE mode=? AND symbol=? AND status='ACTIVE'",
+                             (self.mode, symbol)).fetchone():
+            raise RiskError(f"An active GTT entry for {symbol} already exists")
+        return self.risk.size(entry, stop)
+
+    def place_gtt_entry(self, strategy_id: str, symbol: str, trigger: float, stop: float, target: float | None = None,
+                        exchange: str = "NSE", product: str = "CNC", qty: int | None = None) -> dict:
+        """GTT BUY: wait until price crosses `trigger`, then buy and protect with the stop/target GTT."""
+        base = dict(strategy_id=strategy_id, symbol=symbol, exchange=exchange, side="BUY", order_type="GTT_BUY",
+                    product=product, limit_price=trigger, stop_loss=stop, target=target)
+        try:
+            sized = self.preview_entry(symbol, trigger, stop)
+            qty = min(qty, sized) if qty else sized  # never more than the risk rules allow right now
+        except RiskError as e:
+            self._log(**base, qty=0, status="BLOCKED_BY_RISK", reason=str(e))
+            return {"ok": False, "reason": str(e)}
+        try:
+            ltp = self.broker.ltp(symbol, exchange)
+        except Exception:  # noqa: BLE001 - no price: assume trigger is above (breakout)
+            ltp = trigger * 0.99
+        direction = "UP" if trigger >= ltp else "DOWN"
+        limit = round_tick(trigger * (1 + self.s.limit_buffer_pct / 100), up=True)
+        try:
+            self.rl.wait()
+            gid = self.broker.place_gtt_buy(symbol, exchange, qty, ltp, trigger, limit, product)
+        except Exception as e:  # noqa: BLE001
+            self._log(**base, qty=qty, status="REJECTED", reason=repr(e))
+            return {"ok": False, "reason": repr(e)}
+        eid = db.insert(self.conn, "gtt_entries", dict(
+            mode=self.mode, strategy_id=strategy_id, symbol=symbol, exchange=exchange, product=product, trigger=trigger,
+            direction=direction, qty=qty, stop=stop, target=target, broker_gtt_id=gid))
+        self._log(**base, qty=qty, gtt_id=gid, status="GTT_PLACED", reason=f"trigger {direction} through {trigger}")
+        return {"ok": True, "gtt_entry_id": eid, "qty": qty, "trigger": trigger, "direction": direction, "gtt_id": gid}
+
+    def active_gtt_entries(self) -> list[dict]:
+        return db.rows(self.conn, "SELECT * FROM gtt_entries WHERE mode=? AND status='ACTIVE' ORDER BY id", (self.mode,))
+
+    def _fire_paper_gtt_entries(self, prices: dict[str, float]) -> list[dict]:
+        out = []
+        for g in self.active_gtt_entries():
+            px = prices.get(g["symbol"])
+            if px is None:
+                continue
+            if (g["direction"] == "UP" and px >= g["trigger"]) or (g["direction"] == "DOWN" and px <= g["trigger"]):
+                with db.tx(self.conn):
+                    self.conn.execute("UPDATE gtt_entries SET status='TRIGGERED', triggered_at=datetime('now') WHERE id=?", (g["id"],))
+                out.append(self.enter_long(g["strategy_id"], g["symbol"], max(px, g["trigger"]) if g["direction"] == "UP"
+                                           else g["trigger"], g["stop"], g["target"], g["exchange"], g["product"]))
+        return out
+
     # ------------------------------------------------------------------ exits
     def exit_position(self, position_id: int, reason: str, price: float | None = None) -> dict:
         p = self._position(position_id)
@@ -188,7 +242,7 @@ class ExecutionBridge:
         """PAPER only: simulate the exchange-side GTT. Call with latest prices (e.g. every minute)."""
         if self.mode != "PAPER":
             return []
-        out = []
+        out = self._fire_paper_gtt_entries(prices)
         for p in self.open_positions():
             px = prices.get(p["symbol"])
             if px is None:

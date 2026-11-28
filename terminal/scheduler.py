@@ -24,6 +24,10 @@ def main() -> None:
     # post-market: bhavcopy + delivery %, bulk/block deals, FII/DII, insider trades (files land ~18:00-20:00)
     sched.add_job(jobs.post_market, "cron", day_of_week=wk, hour=18, minute=35, args=[s], id="postmarket")
     sched.add_job(jobs.post_market, "cron", day_of_week=wk, hour=20, minute=35, args=[s], id="postmarket_retry")
+    # Jarvis Filing & Dividend Scanner: 3-bullet summaries for the morning briefing
+    from agents import scanner
+
+    sched.add_job(scanner.run, "cron", day_of_week=wk, hour=18, minute=50, args=[s], id="jarvis_scanner")
     sched.add_job(jobs.load_adjusted, "cron", day_of_week=wk, hour=21, minute=15, args=[s], kwargs={"years": 1}, id="adjusted")
     sched.add_job(jobs.refresh_macro, "cron", hour=9, minute=10, args=[s], id="macro")
     sched.add_job(jobs.daily_alerts, "cron", day_of_week=wk, hour=8, minute=30, args=[s], id="alerts")

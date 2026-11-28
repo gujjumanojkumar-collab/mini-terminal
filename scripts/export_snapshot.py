@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from terminal import db  # noqa: E402
 from terminal.config import ROOT, get_settings  # noqa: E402
 
-PRIVATE = ("trade_log", "positions", "fetch_log")  # never published
+PRIVATE = ("trade_log", "positions", "fetch_log", "pending_orders", "gtt_entries", "agent_log")  # never published
 
 
 def main() -> None:

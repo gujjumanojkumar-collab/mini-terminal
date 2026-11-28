@@ -241,3 +241,15 @@ def killswitch(on: bool = True, reason: str = "manual (API)"):
     b = bridge()
     b.engage_kill_switch(reason) if on else b.release_kill_switch()
     return b.status()
+
+
+# ------------------------------------------------------------------ Jarvis (agents + voice)
+def _ctx():
+    return _settings, _conn
+
+
+from agents.router import build as _agent_router  # noqa: E402
+from voice.router import build as _voice_router  # noqa: E402
+
+app.include_router(_agent_router(_ctx))
+app.include_router(_voice_router(_ctx))
