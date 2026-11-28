@@ -1,0 +1,4 @@
+indicator,value,unit,as_of,note
+REPO,0.00,%,YYYY-MM,replace with the current RBI policy repo rate
+CPI_YOY,0.00,%,YYYY-MM,replace with MoSPI CPI (combined) YoY for the latest month
+IIP_YOY,0.00,%,YYYY-MM,replace with MoSPI IIP YoY for the latest month

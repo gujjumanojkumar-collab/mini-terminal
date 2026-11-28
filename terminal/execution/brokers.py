@@ -59,12 +59,14 @@ class PaperBroker:
 class KiteBroker:
     """Zerodha Kite Connect. Needs KITE_API_KEY and a fresh access token (scripts/kite_login.py)."""
 
-    def __init__(self, settings):
+    def __init__(self, settings, ltp_fallback=None):
         from kiteconnect import KiteConnect
 
         if not settings.kite_api_key:
             raise RiskError("KITE_API_KEY is not set")
         self.s = settings
+        # Kite Personal (free) has no quote API: prices come from free EOD data instead.
+        self.ltp_fallback = ltp_fallback
         self.kite = KiteConnect(api_key=settings.kite_api_key)
         self.kite.set_access_token(self.load_token(settings.kite_token_file))
         self._ip_checked_at = 0.0
@@ -108,6 +110,13 @@ class KiteBroker:
 
     # ---------------- market data ----------------
     def ltp(self, symbol: str, exchange: str = "NSE") -> float:
+        if self.s.kite_tier != "connect":
+            if self.ltp_fallback is None:
+                raise RiskError("Kite Personal tier has no quotes; pass an explicit price")
+            px = self.ltp_fallback(symbol)
+            if not px:
+                raise RiskError(f"No free price for {symbol}; load EOD data first")
+            return float(px)
         key = f"{exchange}:{symbol}"
         return float(self.kite.ltp([key])[key]["last_price"])
 

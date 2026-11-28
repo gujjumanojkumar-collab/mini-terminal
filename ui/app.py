@@ -74,8 +74,8 @@ if not wl:
     st.info("Empty database. Run `python scripts/demo_data.py` for made-up demo data, "
             "or add symbols in the **Data** tab and load prices.")
 
-tab_over, tab_fil, tab_cal, tab_bt, tab_ex, tab_data = st.tabs(
-    ["Overview", "Filings", "Dividend calendar", "Backtest", "Execution", "Data"]
+tab_over, tab_fil, tab_cal, tab_smart, tab_bt, tab_ex, tab_data = st.tabs(
+    ["Overview", "Filings", "Dividend calendar", "Smart money", "Backtest", "Execution", "Data"]
 )
 
 # ------------------------------------------------------------------ overview
@@ -168,6 +168,47 @@ with tab_cal:
             )
     else:
         st.write("No events in range. Use **Data → Refresh corporate actions**.")
+
+# ------------------------------------------------------------------ smart money
+with tab_smart:
+    flows = pd.DataFrame(db.rows(C, "SELECT * FROM fii_dii ORDER BY trade_date DESC LIMIT 60"))
+    if len(flows):
+        st.subheader("FII / DII net (₹ cr)")
+        piv = flows.pivot_table(index="trade_date", columns="category", values="net_cr").reset_index()
+        long = piv.melt("trade_date", var_name="who", value_name="net_cr").dropna()
+        long["day"] = long["trade_date"].str[5:]  # one slot per trading day, no weekend gaps
+        bars = alt.Chart(long).mark_bar(cornerRadiusEnd=4).encode(
+            x=alt.X("day:O", title=None, sort=None, axis=alt.Axis(labelAngle=0, labelOverlap=True)),
+            xOffset=alt.XOffset("who:N", sort=["FII", "DII"]), y=alt.Y("net_cr:Q", title=None),
+            color=alt.Color("who:N", scale=alt.Scale(domain=["FII", "DII"], range=["#4F8FE8", "#D48A10"]),
+                            legend=alt.Legend(orient="top", title=None)),
+            tooltip=[alt.Tooltip("trade_date:N", title="Date"), "who:N", alt.Tooltip("net_cr:Q", format=",.0f", title="Net ₹ cr")],
+        ).properties(height=260)
+        st.altair_chart(bars.configure(background="transparent"), width="stretch")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.subheader("Bulk & block deals")
+        st.dataframe(pd.DataFrame(db.rows(C, "SELECT deal_date, kind, symbol, client_name, side, qty, price FROM deals "
+                                             "ORDER BY deal_date DESC LIMIT 300")), hide_index=True, width="stretch")
+    with c2:
+        st.subheader("Insider / SAST")
+        st.dataframe(pd.DataFrame(db.rows(C, "SELECT disclosed_at, symbol, person, category, txn_type, qty, regulation "
+                                             "FROM insider_trades ORDER BY disclosed_at DESC LIMIT 300")), hide_index=True, width="stretch")
+    st.subheader("Delivery % (watchlist, latest vs 20-day average)")
+    drows = []
+    for w in wl:
+        d = db.delivery(C, w["symbol"], 21)
+        if len(d) > 1:
+            drows.append({"Symbol": w["symbol"], "Delivery %": d["deliv_pct"].iloc[-1],
+                          "20d avg %": round(d["deliv_pct"].iloc[:-1].mean(), 1)})
+    st.dataframe(pd.DataFrame(drows), hide_index=True, width="stretch")
+    mac = db.rows(C, "SELECT * FROM macro ORDER BY as_of DESC")
+    if mac:
+        st.subheader("Macro")
+        cols = st.columns(len({m['indicator'] for m in mac}))
+        for col, ind in zip(cols, sorted({m["indicator"] for m in mac})):
+            m = next(x for x in mac if x["indicator"] == ind)
+            col.metric(ind, f"{m['value']}{m['unit']}", help=f"{m['as_of']} · {m['source']} {m['note'] or ''}")
 
 # ------------------------------------------------------------------ backtest
 with tab_bt:
@@ -278,11 +319,16 @@ with tab_data:
 
     st.subheader("Fetch")
     b1, b2, b3, b4 = st.columns(4)
+    b5, b6, b7, b8 = st.columns(4)
     for col, label, fn in [
         (b1, "Refresh corporate actions", jobs.refresh_corporate_actions),
-        (b2, "Fetch new filings", jobs.refresh_filings),
-        (b3, "Load last 10 days of prices", lambda s, c: jobs.load_prices(s, c, days=10)),
-        (b4, "Send due alerts", jobs.daily_alerts),
+        (b2, "Fetch filings (XBRL + PDF)", jobs.refresh_filings),
+        (b3, "Load 10 days EOD + delivery", lambda s, c: jobs.load_eod(s, c, days=10)),
+        (b4, "Adjusted history (yfinance, 5y)", lambda s, c: jobs.load_adjusted(s, c, years=5)),
+        (b5, "Post-market (deals, FII/DII, insider)", jobs.post_market),
+        (b6, "Macro panel", jobs.refresh_macro),
+        (b7, "Send due alerts", jobs.daily_alerts),
+        (b8, "Show source chains", lambda s, c: jobs.registry(s).describe()),
     ]:
         if col.button(label):
             with st.spinner(label + "…"):
@@ -290,5 +336,5 @@ with tab_data:
                     st.success(f"{label}: {fn(S, C)}")
                 except Exception as e:
                     st.error(f"{label} failed: {e}")
-    st.caption("NSE/BSE endpoints are unofficial and rate-limited here to 1 request / 2 s. "
-               "For years of history run `python -m terminal.jobs prices 1500` once, overnight.")
+    st.caption("Free sources only, 2–3 s between requests per host, raw files cached in data/cache. "
+               "See docs/DATA_SOURCES.md for each feed's limits. First run: `python -m terminal.jobs adjusted 5`.")

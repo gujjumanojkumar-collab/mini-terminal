@@ -111,3 +111,48 @@ CREATE TABLE IF NOT EXISTS trade_log (
     realized_pnl    NUMERIC(12,2)
 );
 CREATE INDEX IF NOT EXISTS ix_trade_log_ts ON trade_log (ts DESC, mode);
+
+-- ---------------------------------------------------------------- free data layer
+ALTER TABLE price_bars ADD COLUMN IF NOT EXISTS deliv_qty BIGINT;
+ALTER TABLE price_bars ADD COLUMN IF NOT EXISTS deliv_pct NUMERIC(6,2);
+ALTER TABLE price_bars ADD COLUMN IF NOT EXISTS source TEXT;
+
+CREATE TABLE IF NOT EXISTS adj_bars (
+    symbol TEXT NOT NULL, date DATE NOT NULL,
+    open NUMERIC(12,2) NOT NULL, high NUMERIC(12,2) NOT NULL, low NUMERIC(12,2) NOT NULL,
+    close NUMERIC(12,2) NOT NULL, volume BIGINT NOT NULL DEFAULT 0, source TEXT,
+    PRIMARY KEY (symbol, date)
+);
+
+CREATE TABLE IF NOT EXISTS deals (
+    deal_date DATE NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('BULK','BLOCK')), symbol TEXT NOT NULL,
+    security_name TEXT, client_name TEXT NOT NULL DEFAULT '', side TEXT NOT NULL DEFAULT '',
+    qty NUMERIC(16,0) NOT NULL DEFAULT 0, price NUMERIC(12,2), remarks TEXT, source TEXT,
+    PRIMARY KEY (deal_date, kind, symbol, client_name, side, qty)
+);
+
+CREATE TABLE IF NOT EXISTS fii_dii (
+    trade_date DATE NOT NULL, category TEXT NOT NULL CHECK (category IN ('FII','DII')),
+    buy_cr NUMERIC(14,2), sell_cr NUMERIC(14,2), net_cr NUMERIC(14,2), source TEXT,
+    PRIMARY KEY (trade_date, category)
+);
+
+CREATE TABLE IF NOT EXISTS insider_trades (
+    id BIGSERIAL PRIMARY KEY, symbol TEXT NOT NULL, person TEXT, category TEXT, txn_type TEXT,
+    security_type TEXT, qty NUMERIC(16,0), value NUMERIC(16,2), mode TEXT, txn_from DATE, txn_to DATE,
+    disclosed_at TEXT, regulation TEXT, raw JSONB
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_insider ON insider_trades
+    (symbol, COALESCE(person,''), COALESCE(txn_type,''), COALESCE(qty,0), COALESCE(disclosed_at,''), regulation);
+
+CREATE TABLE IF NOT EXISTS macro (
+    indicator TEXT NOT NULL, as_of TEXT NOT NULL, value NUMERIC(10,3) NOT NULL,
+    unit TEXT, source TEXT, note TEXT, PRIMARY KEY (indicator, as_of)
+);
+
+CREATE TABLE IF NOT EXISTS fetch_log (
+    source TEXT NOT NULL, key TEXT NOT NULL, url TEXT, path TEXT, status TEXT NOT NULL,
+    rows INT, error TEXT, fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (source, key)
+);
+
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);

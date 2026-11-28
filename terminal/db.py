@@ -75,7 +75,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_divcal ON dividend_calendar
     (symbol, exchange, event_type, COALESCE(ex_date,''), COALESCE(meeting_date,''), purpose);
 CREATE INDEX IF NOT EXISTS ix_divcal_dates ON dividend_calendar (ex_date, meeting_date);
 
-CREATE TABLE IF NOT EXISTS price_bars (
+CREATE TABLE IF NOT EXISTS price_bars (          -- raw NSE bhavcopy (unadjusted) + delivery
+    symbol    TEXT NOT NULL,
+    date      TEXT NOT NULL,
+    open      REAL NOT NULL,
+    high      REAL NOT NULL,
+    low       REAL NOT NULL,
+    close     REAL NOT NULL,
+    volume    REAL NOT NULL DEFAULT 0,
+    deliv_qty REAL,
+    deliv_pct REAL,
+    source    TEXT,
+    PRIMARY KEY (symbol, date)
+);
+
+CREATE TABLE IF NOT EXISTS adj_bars (            -- split/dividend-adjusted (yfinance) for charts & backtests
     symbol  TEXT NOT NULL,
     date    TEXT NOT NULL,
     open    REAL NOT NULL,
@@ -83,8 +97,64 @@ CREATE TABLE IF NOT EXISTS price_bars (
     low     REAL NOT NULL,
     close   REAL NOT NULL,
     volume  REAL NOT NULL DEFAULT 0,
+    source  TEXT,
     PRIMARY KEY (symbol, date)
 );
+
+CREATE TABLE IF NOT EXISTS deals (               -- NSE bulk + block deals
+    deal_date     TEXT NOT NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('BULK','BLOCK')),
+    symbol        TEXT NOT NULL,
+    security_name TEXT,
+    client_name   TEXT NOT NULL DEFAULT '',
+    side          TEXT NOT NULL DEFAULT '',
+    qty           REAL NOT NULL DEFAULT 0,
+    price         REAL,
+    remarks       TEXT,
+    source        TEXT,
+    PRIMARY KEY (deal_date, kind, symbol, client_name, side, qty)
+);
+
+CREATE TABLE IF NOT EXISTS fii_dii (             -- provisional cash-market flows, ₹ crore
+    trade_date TEXT NOT NULL,
+    category   TEXT NOT NULL CHECK (category IN ('FII','DII')),
+    buy_cr     REAL,
+    sell_cr    REAL,
+    net_cr     REAL,
+    source     TEXT,
+    PRIMARY KEY (trade_date, category)
+);
+
+CREATE TABLE IF NOT EXISTS insider_trades (      -- SEBI PIT + SAST Reg 29 disclosures
+    id            INTEGER PRIMARY KEY,
+    symbol        TEXT NOT NULL,
+    person        TEXT,
+    category      TEXT,
+    txn_type      TEXT,
+    security_type TEXT,
+    qty           REAL,
+    value         REAL,
+    mode          TEXT,
+    txn_from      TEXT,
+    txn_to        TEXT,
+    disclosed_at  TEXT,
+    regulation    TEXT,
+    raw           TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_insider ON insider_trades
+    (symbol, COALESCE(person,''), COALESCE(txn_type,''), COALESCE(qty,0), COALESCE(disclosed_at,''), regulation);
+
+CREATE TABLE IF NOT EXISTS macro (
+    indicator TEXT NOT NULL,
+    as_of     TEXT NOT NULL,
+    value     REAL NOT NULL,
+    unit      TEXT,
+    source    TEXT,
+    note      TEXT,
+    PRIMARY KEY (indicator, as_of)
+);
+
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
 CREATE TABLE IF NOT EXISTS positions (
     id            INTEGER PRIMARY KEY,
@@ -136,7 +206,22 @@ def connect(path: str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+MIGRATIONS = {  # table -> columns added after v0.1 (CREATE TABLE IF NOT EXISTS won't add them)
+    "price_bars": {"deliv_qty": "REAL", "deliv_pct": "REAL", "source": "TEXT"},
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, cols in MIGRATIONS.items():
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for col, typ in cols.items():
+            if col not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+    conn.commit()
 
 
 @contextmanager
@@ -188,32 +273,46 @@ def watch_symbols(conn) -> set[str]:
 
 
 # ---------------- prices ----------------
-def upsert_bars(conn, df: pd.DataFrame) -> int:
-    """df columns: symbol, date, open, high, low, close, volume"""
-    if df.empty:
+def upsert_bars(conn, df: pd.DataFrame, table: str = "price_bars") -> int:
+    """df columns: symbol, date, open, high, low, close, volume [, deliv_qty, deliv_pct, source]"""
+    if df is None or df.empty:
         return 0
-    recs = [
-        (r.symbol, _iso(r.date)[:10], float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume))
-        for r in df.itertuples(index=False)
-    ]
+    cols = ["symbol", "date", "open", "high", "low", "close", "volume"]
+    extra = [c for c in (["deliv_qty", "deliv_pct", "source"] if table == "price_bars" else ["source"]) if c in df]
+    cols += extra
+    d = df[cols].copy()
+    d["date"] = d["date"].map(lambda v: _iso(v)[:10] if not isinstance(v, str) else v[:10])
+    d["volume"] = d["volume"].fillna(0)
+    d = d.dropna(subset=["open", "high", "low", "close"])
+    recs = [tuple(None if (isinstance(x, float) and x != x) else x for x in r) for r in d.itertuples(index=False)]
+    qs = ",".join("?" * len(cols))
     with tx(conn):
-        conn.executemany("INSERT OR REPLACE INTO price_bars VALUES (?,?,?,?,?,?,?)", recs)
+        conn.executemany(f"INSERT OR REPLACE INTO {table}({','.join(cols)}) VALUES ({qs})", recs)
     return len(recs)
 
 
-def get_bars(conn, symbol: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:
-    sql, p = "SELECT date, open, high, low, close, volume FROM price_bars WHERE symbol=?", [symbol]
-    if start:
-        sql += " AND date>=?"
-        p.append(start)
-    if end:
-        sql += " AND date<=?"
-        p.append(end)
-    df = pd.read_sql_query(sql + " ORDER BY date", conn, params=p)
-    if not df.empty:
-        df["date"] = pd.to_datetime(df["date"])
-        df = df.set_index("date")
-    return df
+def get_bars(conn, symbol: str, start: str | None = None, end: str | None = None, adjusted: bool = True) -> pd.DataFrame:
+    """Adjusted bars when available (backtests, charts), else raw bhavcopy bars."""
+    tables = ("adj_bars", "price_bars") if adjusted else ("price_bars",)
+    for table in tables:
+        sql, p = f"SELECT date, open, high, low, close, volume FROM {table} WHERE symbol=?", [symbol]
+        if start:
+            sql += " AND date>=?"
+            p.append(start)
+        if end:
+            sql += " AND date<=?"
+            p.append(end)
+        df = pd.read_sql_query(sql + " ORDER BY date", conn, params=p)
+        if not df.empty:
+            df["date"] = pd.to_datetime(df["date"])
+            return df.set_index("date")
+    return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+
+
+def delivery(conn, symbol: str, days: int = 60) -> pd.DataFrame:
+    return pd.read_sql_query(
+        "SELECT date, close, volume, deliv_qty, deliv_pct FROM price_bars WHERE symbol=? AND deliv_pct IS NOT NULL "
+        "ORDER BY date DESC LIMIT ?", conn, params=(symbol, days)).iloc[::-1]
 
 
 def last_close(conn, symbol: str) -> float | None:

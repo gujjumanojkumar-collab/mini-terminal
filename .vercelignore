@@ -1,0 +1,11 @@
+data/
+tests/
+ui/
+.streamlit/
+docs/
+sql/
+*.md
+!README.md
+.env
+.venv/
+__pycache__/

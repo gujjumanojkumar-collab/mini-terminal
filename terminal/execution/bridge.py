@@ -22,6 +22,8 @@ LIVE_ACK = "I_ACCEPT_THE_RISK"
 class ExecutionBridge:
     def __init__(self, settings, conn, ltp_fn: Callable[[str], float] | None = None, broker=None):
         self.s, self.conn = settings, conn
+        if getattr(settings, "public_readonly", False) and settings.mode == "LIVE":
+            raise RiskError("LIVE trading is disabled on the hosted read-only site")
         self.mode = settings.mode if settings.mode in ("PAPER", "LIVE") else "PAPER"
         self.risk = RiskManager(settings, conn, self.mode)
         self.rl = RateLimiter(settings.max_orders_per_sec)
@@ -29,7 +31,7 @@ class ExecutionBridge:
             self.broker = broker
         elif self.mode == "LIVE":
             self._assert_live_allowed()
-            self.broker = KiteBroker(settings)
+            self.broker = KiteBroker(settings, ltp_fallback=lambda sym: db.last_close(conn, sym))
         else:
             if ltp_fn is None:
                 ltp_fn = lambda sym: db.last_close(conn, sym) or 0.0  # noqa: E731

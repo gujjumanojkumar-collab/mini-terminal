@@ -30,16 +30,21 @@ def make_prices(sym: str, start_price: float, days: int, rng: np.random.Generato
     high = np.maximum(open_, close) * (1 + np.abs(rng.normal(0, 0.008, days)))
     low = np.minimum(open_, close) * (1 - np.abs(rng.normal(0, 0.008, days)))
     vol = rng.lognormal(13, 0.4, days) * (1 + 3 * (rets > 0.03))
+    deliv_pct = np.clip(rng.normal(45, 9, days) + 20 * (rets > 0.025), 8, 95)
     return pd.DataFrame(
         {"symbol": sym, "date": idx.date, "open": open_.round(2), "high": high.round(2),
-         "low": low.round(2), "close": close.round(2), "volume": vol.round()}
+         "low": low.round(2), "close": close.round(2), "volume": vol.round(),
+         "deliv_qty": (vol * deliv_pct / 100).round(), "deliv_pct": deliv_pct.round(2), "source": "demo"}
     )
 
 
-def main(days: int = 750) -> None:
+def main(days: int = 750, db_path: str | None = None) -> None:
     s = get_settings()
-    conn = db.connect(s.db_path)
+    conn = db.connect(db_path or s.db_path)
     rng = np.random.default_rng(7)
+    with db.tx(conn):
+        conn.execute("INSERT OR REPLACE INTO meta VALUES ('dataset', 'demo')")
+        conn.execute("INSERT OR REPLACE INTO meta VALUES ('generated_at', ?)", (pd.Timestamp.now().isoformat(timespec="seconds"),))
     for sym, p0 in SYMBOLS.items():
         db.add_to_watchlist(conn, sym, "NSE", sector="Demo", alert_days=7, notes="made-up demo data")
         bars = make_prices(sym, p0, days, rng)
@@ -81,7 +86,34 @@ def main(days: int = 750) -> None:
             symbol=sym, exchange="NSE", event_type="BOARD_MEETING",
             purpose="Financial Results / Dividend (DEMO)", meeting_date=bm.isoformat(),
         ), or_ignore=True)
-    print(f"Demo data written to {s.db_path}: {len(SYMBOLS)} symbols × {days} days")
+        # institutional + insider activity (made up)
+        for k in range(6):
+            d = bars["date"].iloc[-1 - int(rng.integers(0, 20))]
+            db.insert(conn, "deals", dict(
+                deal_date=d.isoformat(), kind="BULK" if k % 3 else "BLOCK", symbol=sym, security_name=f"{sym} Demo Ltd",
+                client_name=f"DEMO FUND {k}", side="BUY" if rng.random() < 0.6 else "SELL",
+                qty=float(int(rng.integers(50, 900)) * 1000), price=float(bars["close"].iloc[-1]), remarks="DEMO", source="demo",
+            ), or_ignore=True)
+        for k in range(3):
+            d = date.today() - timedelta(days=int(rng.integers(1, 25)))
+            db.insert(conn, "insider_trades", dict(
+                symbol=sym, person=f"Demo Promoter {k}", category="Promoters", txn_type="Buy" if rng.random() < 0.7 else "Sell",
+                security_type="Equity Shares", qty=float(int(rng.integers(1, 50)) * 1000), value=None, mode="Market Purchase",
+                txn_from=d.isoformat(), txn_to=d.isoformat(), disclosed_at=d.isoformat(), regulation="PIT", raw="{}",
+            ), or_ignore=True)
+
+    for i, d in enumerate(pd.bdate_range(end=pd.Timestamp.today() - pd.Timedelta(days=1), periods=40)):
+        for cat in ("FII", "DII"):
+            buy = float(rng.uniform(9000, 16000))
+            net = float(rng.normal(-600 if cat == "FII" else 700, 1500))
+            with db.tx(conn):
+                conn.execute("INSERT OR REPLACE INTO fii_dii VALUES (?,?,?,?,?,?)",
+                             (d.date().isoformat(), cat, round(buy, 2), round(buy - net, 2), round(net, 2), "demo"))
+    with db.tx(conn):
+        for ind, val in (("REPO", 6.0), ("CPI_YOY", 4.2), ("IIP_YOY", 3.8)):
+            conn.execute("INSERT OR REPLACE INTO macro VALUES (?,?,?,?,?,?)",
+                         (ind, date.today().strftime("%Y-%m"), val, "%", "demo", "MADE-UP demo value"))
+    print(f"Demo data written to {db_path or s.db_path}: {len(SYMBOLS)} symbols × {days} days")
 
 
 if __name__ == "__main__":

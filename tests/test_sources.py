@@ -1,7 +1,7 @@
 from datetime import date
 
-from terminal.sources.bhavcopy import parse_bhavcopy_csv
-from terminal.sources.nse_bse import (
+from data_adapters.nse_archives import parse_udiff
+from data_adapters.nse_corporate import (
     CorpEvent,
     dividend_amount,
     parse_bse_announcement,
@@ -55,5 +55,5 @@ def test_bhavcopy_parse():
            "SttlmPric,OpnIntrst,ChngInOpnIntrst,TtlTradgVol,TtlTrfVal,TtlNbOfTxsExctd,SsnId,NewBrdLotQty,Rmks\n"
            "2026-11-27,2026-11-27,CM,NSE,STK,1,INE000X01010,DEMOX,EQ,,,,,DEMO LTD,10,12,9,11,11,10,,11,,,1000,11000,50,F1,1,\n"
            "2026-11-27,2026-11-27,CM,NSE,STK,2,INE000X01011,DEMOY,GS,,,,,DEMO GSEC,10,12,9,11,11,10,,11,,,1000,11000,50,F1,1,\n")
-    df = parse_bhavcopy_csv(csv)
+    df = parse_udiff(csv)
     assert list(df.symbol) == ["DEMOX"] and df.iloc[0].close == 11

@@ -1,30 +1,34 @@
-"""NSE / BSE corporate actions, board meetings and filings.
+"""Corporate actions, board meetings and announcements from NSE and BSE (free JSON + RSS).
 
-These are the JSON endpoints the exchange websites call themselves. They are
-unofficial: they change without notice and the sites' terms restrict automated
-use. Keep requests slow (default: one every 2 s), cached, and for personal use.
-If an endpoint breaks, open the matching exchange page in a browser, look at
-DevTools -> Network, and update the URL/params below.
+Primary  : NSE JSON API (www.nseindia.com/api/...) through NSESession (cookies, 2-3 s spacing)
+Fallback : nsepython transport (curl_cffi browser fingerprint), then NSE RSS feeds
+BSE      : api.bseindia.com JSON (needs Referer/Origin headers)
+
+Reliability notes
+* These endpoints are what the exchange websites call themselves; they are not a
+  documented public API and change without notice. If one breaks, open the page in
+  a browser, find the call in DevTools -> Network, and update the path below.
+* Field names differ between NSE and BSE and drift over time: parsers use .get()
+  with defaults and never crash on a missing field.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import re
-import time
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
-import requests
+from .base import AdapterError, BaseAdapter, HttpClient, HostRateLimiter, json_bytes
+from .nse_session import NSESession
 
-UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/130.0 Safari/537.36"
-)
 AMOUNT_RE = re.compile(r"(?:Rs\.?|Re\.?|INR|₹)\s*(\d+(?:\.\d+)?)", re.I)
 PCT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 
+NSE_RSS = {
+    "announcements": "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+    "results": "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml",
+    "board_meetings": "https://nsearchives.nseindia.com/content/RSS/Board_Meetings.xml",
+}
 
 @dataclass
 class CorpEvent:
@@ -134,103 +138,6 @@ def dividend_yield_pct(amount: float | None, prev_close: float | None) -> float 
     return round(100 * amount / prev_close, 3)
 
 
-# ---------------------------------------------------------------- base client
-class _Client:
-    def __init__(self, cache_dir: str = "data/cache", min_interval: float = 2.0, cache_ttl: int = 3600):
-        self.s = requests.Session()
-        self.s.headers.update(
-            {"User-Agent": UA, "Accept": "application/json, text/plain, */*", "Accept-Language": "en-US,en;q=0.9"}
-        )
-        self.cache = Path(cache_dir)
-        self.cache.mkdir(parents=True, exist_ok=True)
-        self.min_interval, self.cache_ttl, self._last = min_interval, cache_ttl, 0.0
-
-    def _throttle(self) -> None:
-        wait = self.min_interval - (time.time() - self._last)
-        if wait > 0:
-            time.sleep(wait)
-        self._last = time.time()
-
-    def refresh_cookies(self) -> None:  # overridden by NSE
-        pass
-
-    def get_json(self, url: str, params: dict | None = None, retries: int = 3):
-        key = hashlib.sha1((url + json.dumps(params or {}, sort_keys=True)).encode()).hexdigest()
-        f = self.cache / f"{key}.json"
-        if f.exists() and time.time() - f.stat().st_mtime < self.cache_ttl:
-            return json.loads(f.read_text())
-        last_err: Exception | None = None
-        for attempt in range(retries):
-            self._throttle()
-            try:
-                r = self.s.get(url, params=params, timeout=25)
-                if r.status_code == 200:
-                    data = r.json()
-                    f.write_text(json.dumps(data))
-                    return data
-                last_err = requests.HTTPError(f"{r.status_code} for {r.url}")
-                if r.status_code in (401, 403):
-                    self.refresh_cookies()
-            except (requests.RequestException, ValueError) as e:  # ValueError = HTML instead of JSON
-                last_err = e
-            time.sleep(2 ** attempt * 2)
-        raise RuntimeError(f"Failed to fetch {url}: {last_err}")
-
-    def download(self, url: str, dest: Path) -> Path:
-        if dest.exists() and dest.stat().st_size > 0:
-            return dest
-        self._throttle()
-        r = self.s.get(url, timeout=60)
-        r.raise_for_status()
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(r.content)
-        return dest
-
-
-# ---------------------------------------------------------------- NSE
-class NSEClient(_Client):
-    BASE = "https://www.nseindia.com"
-
-    def __init__(self, **kw):
-        super().__init__(**kw)
-        self.s.headers["Referer"] = self.BASE + "/"
-        self._warm = False
-
-    def refresh_cookies(self) -> None:
-        """NSE sets anti-bot cookies on its HTML pages; the API refuses calls without them."""
-        self._throttle()
-        self.s.get(self.BASE, timeout=25)
-        self._throttle()
-        self.s.get(self.BASE + "/companies-listing/corporate-filings-actions", timeout=25)
-        self._warm = True
-
-    def get_json(self, url, params=None, retries=3):
-        if not self._warm:
-            try:
-                self.refresh_cookies()
-            except requests.RequestException:
-                pass
-        return super().get_json(url, params, retries)
-
-    @staticmethod
-    def _range(frm: date, to: date) -> dict:
-        return {"index": "equities", "from_date": frm.strftime("%d-%m-%Y"), "to_date": to.strftime("%d-%m-%Y")}
-
-    def corporate_actions(self, frm: date, to: date) -> list[CorpEvent]:
-        data = self.get_json(f"{self.BASE}/api/corporates-corporateActions", self._range(frm, to)) or []
-        return [parse_nse_action(r) for r in data]
-
-    def board_meetings(self, frm: date, to: date) -> list[CorpEvent]:
-        data = self.get_json(f"{self.BASE}/api/corporate-board-meetings", self._range(frm, to)) or []
-        return [parse_nse_board_meeting(r) for r in data]
-
-    def announcements(self, frm: date, to: date, symbol: str | None = None) -> list[FilingRef]:
-        params = self._range(frm, to)
-        if symbol:
-            params["symbol"] = symbol
-        data = self.get_json(f"{self.BASE}/api/corporate-announcements", params) or []
-        return [f for f in (parse_nse_announcement(r) for r in data) if f]
-
 
 def parse_nse_action(r: dict) -> CorpEvent:
     purpose = r.get("subject", "") or ""
@@ -274,38 +181,118 @@ def parse_nse_announcement(r: dict) -> FilingRef | None:
     )
 
 
-# ---------------------------------------------------------------- BSE
-class BSEClient(_Client):
+
+# ---------------------------------------------------------------- NSE adapter
+def _range(frm: date, to: date) -> dict:
+    return {"index": "equities", "from_date": frm.strftime("%d-%m-%Y"), "to_date": to.strftime("%d-%m-%Y")}
+
+
+class NSECorporateAdapter(BaseAdapter):
+    name = "nse_corporate"
+    capabilities = ("corporate_actions", "board_meetings", "announcements")
+    ttl = 3600
+
+    def __init__(self, cache, nse: NSESession | None = None, http: HttpClient | None = None):
+        super().__init__(cache, http)
+        self.nse = nse or NSESession()
+
+    def _cached_json(self, key: str, path: str, params: dict, ttl: float | None = None):
+        raw = self.cache.get(self.name, key, ttl=ttl or self.ttl, suffix=".json")
+        if raw is not None:
+            import json
+
+            return json.loads(raw)
+        data = self.nse.get_json(path, params)
+        rows = len(data) if isinstance(data, list) else len((data or {}).get("data", []) or [])
+        self.cache.put(self.name, key, json_bytes(data), url=path, rows=rows, suffix=".json")
+        return data
+
+    def corporate_actions(self, frm: date, to: date) -> list[CorpEvent]:
+        data = self._cached_json(f"actions_{frm}_{to}", "/api/corporates-corporateActions", _range(frm, to)) or []
+        return [parse_nse_action(r) for r in data]
+
+    def board_meetings(self, frm: date, to: date) -> list[CorpEvent]:
+        data = self._cached_json(f"bm_{frm}_{to}", "/api/corporate-board-meetings", _range(frm, to)) or []
+        return [parse_nse_board_meeting(r) for r in data]
+
+    def announcements(self, frm: date, to: date, symbol: str | None = None) -> list[FilingRef]:
+        params = _range(frm, to) | ({"symbol": symbol} if symbol else {})
+        try:
+            data = self._cached_json(f"ann_{frm}_{to}_{symbol or 'all'}", "/api/corporate-announcements", params, ttl=600)
+        except AdapterError:
+            return self.announcements_rss()  # fallback: no cookies needed
+        return [f for f in (parse_nse_announcement(r) for r in (data or [])) if f]
+
+    def announcements_rss(self, feeds=("results", "announcements")) -> list[FilingRef]:
+        out = []
+        for feed in feeds:
+            try:
+                xml = self.http.get(NSE_RSS[feed]).content
+            except AdapterError:
+                continue
+            out += parse_rss(xml)
+        return out
+
+
+def parse_rss(xml: bytes | str) -> list[FilingRef]:
+    """NSE RSS items: <title>COMPANY - subject</title><link>pdf</link><pubDate>..."""
+    out = []
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return out
+    for it in root.iter("item"):
+        title = (it.findtext("title") or "").strip()
+        link = (it.findtext("link") or "").strip()
+        desc = (it.findtext("description") or "").strip()
+        pub = (it.findtext("pubDate") or "").strip()
+        if not link.lower().endswith(".pdf"):
+            continue
+        sym = title.split(" - ")[0].strip().upper()
+        try:
+            when = datetime.strptime(pub[:25].strip(), "%a, %d %b %Y %H:%M:%S")
+        except ValueError:
+            when = parse_datetime(pub) or datetime.now()
+        subject = desc or title
+        out.append(FilingRef(sym, "NSE", classify_filing(subject + " " + title), subject[:500], when, link))
+    return out
+
+
+# ---------------------------------------------------------------- BSE adapter
+class BSEAdapter(BaseAdapter):
+    name = "bse"
+    capabilities = ("announcements",)
     API = "https://api.bseindia.com/BseIndiaAPI/api"
     ATTACH = "https://www.bseindia.com/xml-data/corpfiling/AttachLive/"
 
-    def __init__(self, **kw):
-        super().__init__(**kw)
-        self.s.headers.update({"Referer": "https://www.bseindia.com/", "Origin": "https://www.bseindia.com"})
+    def __init__(self, cache, http: HttpClient | None = None):
+        super().__init__(
+            cache,
+            http or HttpClient(limiter=HostRateLimiter(2.0, 3.0),
+                               headers={"Referer": "https://www.bseindia.com/", "Origin": "https://www.bseindia.com",
+                                        "Accept": "application/json, text/plain, */*"}),
+        )
 
     def announcements(self, frm: date, to: date, category: str = "Result", scrip_code: str = "") -> list[FilingRef]:
         """category: 'Result', 'Board Meeting', 'Company Update', 'Corp. Action', or '-1' for all."""
+        import json
+
         out: list[FilingRef] = []
         for page in range(1, 6):
-            data = self.get_json(
-                f"{self.API}/AnnSubCategoryGetData/w",
-                {
-                    "pageno": page,
-                    "strCat": category,
-                    "strPrevDate": frm.strftime("%Y%m%d"),
-                    "strToDate": to.strftime("%Y%m%d"),
-                    "strScrip": scrip_code,
-                    "strSearch": "P",
-                    "strType": "C",
-                    "subcategory": "-1",
-                },
-            )
-            table = (data or {}).get("Table", [])
+            key = f"ann_{category}_{scrip_code}_{frm}_{to}_{page}"
+            raw = self.cache.get(self.name, key, ttl=600, suffix=".json")
+            if raw is None:
+                r = self.http.get(f"{self.API}/AnnSubCategoryGetData/w", params={
+                    "pageno": page, "strCat": category, "strPrevDate": frm.strftime("%Y%m%d"),
+                    "strToDate": to.strftime("%Y%m%d"), "strScrip": scrip_code, "strSearch": "P",
+                    "strType": "C", "subcategory": "-1"})
+                raw = r.content
+                self.cache.put(self.name, key, raw, url=r.url, suffix=".json")
+            table = (json.loads(raw) or {}).get("Table", [])
             out += [f for f in (parse_bse_announcement(r) for r in table) if f]
             if len(table) < 50:
                 break
         return out
-
 
 def parse_bse_announcement(r: dict) -> FilingRef | None:
     att = r.get("ATTACHMENTNAME")
@@ -318,7 +305,7 @@ def parse_bse_announcement(r: dict) -> FilingRef | None:
         category=classify_filing(subject + " " + (r.get("CATEGORYNAME") or "")),
         subject=subject[:500],
         filed_at=parse_datetime(r.get("NEWS_DT") or r.get("DissemDT")) or datetime.now(),
-        pdf_url=BSEClient.ATTACH + att,
+        pdf_url=BSEAdapter.ATTACH + att,
         bse_code=str(r.get("SCRIP_CD") or "") or None,
     )
 

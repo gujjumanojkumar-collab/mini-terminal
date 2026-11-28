@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Terminal · NSE/BSE</title>
+<meta name="description" content="Personal research terminal for Indian equities: filings, dividends, delivery %, deals, FII/DII, backtests.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230B0F14'/><path d='M5 22l6-7 5 4 10-11' stroke='%23F5A623' stroke-width='3' fill='none'/></svg>">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<style>
+:root{
+  --bg:#0B0F14; --panel:#141A22; --panel2:#1B232D; --line:#2A323C; --text:#E6E8EB; --muted:#9AA4AF;
+  --accent:#F5A623; --up:#3DD68C; --down:#FF6B6B; --warn:#FFB020;
+  --fii:#4F8FE8; --dii:#D48A10;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+a{color:var(--accent)}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;padding:14px 16px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header h1{font-size:18px;margin:0;letter-spacing:.5px}
+header h1 span{color:var(--accent)}
+.badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.badge.demo{border-color:var(--warn);color:var(--warn)}
+nav{display:flex;gap:4px;overflow-x:auto;padding:6px 12px;border-bottom:1px solid var(--line);scrollbar-width:none}
+nav button{background:none;border:0;color:var(--muted);font:inherit;padding:8px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;min-height:40px}
+nav button[aria-selected=true]{color:var(--accent);background:var(--panel)}
+main{padding:16px;max-width:1400px;margin:0 auto}
+section[hidden]{display:none}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:0 0 10px}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--panel)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.click{cursor:pointer} tr.click:hover td{background:var(--panel2)}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)} .flag{color:var(--down)}
+.kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:12px}
+.kpi{background:var(--panel2);border-radius:8px;padding:10px}
+.kpi b{display:block;font-size:20px;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--muted)}
+.chart{position:relative;height:260px} .chart.sm{height:170px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:-4px 0 8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+form.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+input,select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;min-height:40px;min-width:0}
+button.primary{background:var(--accent);color:#111;border:0;border-radius:6px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:40px}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+.err{color:var(--down);white-space:pre-wrap}
+.pill{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel2);font-size:12px}
+footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
+@media (max-width:600px){main{padding:12px} .chart{height:220px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mini Terminal <span>NSE/BSE</span></h1>
+  <span id="dataset" class="badge">loading…</span>
+  <span class="badge">read-only · paper mode</span>
+</header>
+<nav role="tablist" id="tabs"></nav>
+<main>
+  <section id="overview" data-title="Overview">
+    <div class="grid">
+      <div class="card"><h2>Watchlist</h2><div class="tbl"><table id="wl"></table></div>
+        <p class="note">Tap a row to chart it. Delivery % = share of traded volume actually delivered ("smart money" signal); compared with its 20-day average.</p></div>
+      <div class="card"><h2 id="chartTitle">Price</h2><div class="chart"><canvas id="priceChart" aria-label="Price chart"></canvas></div>
+        <h2 style="margin-top:14px">Delivery %</h2><div class="chart sm"><canvas id="delivChart" aria-label="Delivery percentage chart"></canvas></div></div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card"><h2>Next 14 days · watchlist</h2><div class="tbl"><table id="next"></table></div></div>
+      <div class="card"><h2>Latest filings</h2><div id="latestFilings"></div></div>
+    </div>
+  </section>
+
+  <section id="filings" data-title="Filings" hidden>
+    <div class="card"><h2>Parsed results (XBRL first, PDF fallback)</h2><div class="tbl"><table id="filTbl"></table></div>
+      <p class="note">parse_method "xbrl" = exact tagged figures from the exchange's XML filing; "regex"/"llm" = extracted from the PDF.</p></div>
+  </section>
+
+  <section id="calendar" data-title="Dividends & Meetings" hidden>
+    <div class="card"><h2>Upcoming corporate actions (60 days)</h2><div class="tbl"><table id="calTbl"></table></div>
+      <p class="note">To receive a dividend you must hold the shares at the close of the trading day before the ex-date (T+1 settlement).</p></div>
+  </section>
+
+  <section id="smart" data-title="Smart Money" hidden>
+    <div class="card"><h2>FII / DII net cash-market flows (₹ cr)</h2>
+      <div class="legend"><span><i style="background:var(--fii)"></i>FII/FPI</span><span><i style="background:var(--dii)"></i>DII</span></div>
+      <div class="chart"><canvas id="flowChart" aria-label="FII and DII net flows"></canvas></div>
+      <p class="note">Provisional figures published daily after market close.</p></div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card"><h2>Bulk &amp; block deals (30 days)</h2><div class="tbl"><table id="dealTbl"></table></div></div>
+      <div class="card"><h2>Insider / SAST disclosures</h2><div class="tbl"><table id="insTbl"></table></div></div>
+    </div>
+  </section>
+
+  <section id="backtest" data-title="Backtest" hidden>
+    <div class="card">
+      <form class="row" id="btForm">
+        <label>Strategy<select name="strategy" id="btStrat"></select></label>
+        <label>Capital ₹<input name="capital" type="number" value="500000" step="50000" min="50000"></label>
+        <label>Risk / trade %<input name="risk_per_trade_pct" type="number" value="1" step="0.25" min="0.25" max="3"></label>
+        <label>Max positions<input name="max_positions" type="number" value="5" min="1" max="20"></label>
+        <label>Stop × ATR<input name="atr_stop_mult" type="number" value="2" step="0.5"></label>
+        <label>Trail × ATR<input name="atr_trail_mult" type="number" value="3" step="0.5"></label>
+        <label>From (opt.)<input name="start" type="date"></label>
+        <button class="primary">Run backtest</button>
+      </form>
+      <div id="btOut" class="muted">Uses split/dividend-adjusted prices when available, full Indian charges (STT, stamp, GST, DP) and slippage.</div>
+    </div>
+  </section>
+
+  <section id="macro" data-title="Macro" hidden>
+    <div class="card"><h2>Macro panel</h2><div class="kpis" id="macroKpis"></div>
+      <p class="note">Sources: your manual CSV (always wins) → RBI website (repo rate) → MoSPI API (experimental). Values change monthly.</p></div>
+  </section>
+
+  <section id="system" data-title="Sources & Execution" hidden>
+    <div class="grid">
+      <div class="card"><h2>Execution bridge</h2><div class="kpis" id="execKpis"></div>
+        <p class="note">Orders are disabled on this hosted site. Run the terminal on your PC or an Indian VPS with a static IP (SEBI rule) to paper-trade or go live via Kite Personal (free: orders + GTT only).</p></div>
+      <div class="card"><h2>Free data sources (adapter chains)</h2><div class="tbl"><table id="srcTbl"></table></div></div>
+    </div>
+  </section>
+</main>
+<footer>Personal research tool · not investment advice · demo data is made up and uses fake symbols (DEMOA…)</footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt = (v, d = 2) => v == null || Number.isNaN(v) ? "—" : Number(v).toLocaleString("en-IN", {maximumFractionDigits: d, minimumFractionDigits: d});
+const cls = v => v == null ? "" : v >= 0 ? "up" : "down";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function api(path, opts) {
+  const r = await fetch("/api" + path, opts);
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.json();
+}
+function table(el, cols, rows, onClick) {
+  if (!rows.length) { el.innerHTML = `<tr><td class="muted">No data yet.</td></tr>`; return; }
+  el.innerHTML = `<thead><tr>${cols.map(c => `<th class="${c.num ? "num" : ""}">${c.h}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map((r, i) => `<tr data-i="${i}" class="${onClick ? "click" : ""}">${cols.map(c => {
+      const v = c.f ? c.f(r) : esc(r[c.k]);
+      return `<td class="${c.num ? "num" : ""} ${c.c ? c.c(r) : ""}">${v}</td>`; }).join("")}</tr>`).join("") + "</tbody>";
+  if (onClick) el.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => onClick(rows[+tr.dataset.i]));
+}
+function fail(el, e) { el.innerHTML = `<p class="err">Could not load: ${esc(e.message)}</p>`; }
+
+// ---------- charts (single series = accent; FII/DII validated blue/amber pair)
+const HAS_CHART = typeof Chart !== "undefined";  // CDN blocked? tables still work
+if (HAS_CHART) {
+  Chart.defaults.color = "#9AA4AF"; Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  Chart.defaults.borderColor = "#2A323C";
+}
+function noChart(id) {
+  const c = document.getElementById(id);
+  if (c) c.parentElement.innerHTML = `<p class="err">Charts unavailable (could not load Chart.js from cdn.jsdelivr.net). Tables below still work.</p>`;
+}
+const grid = {color: "#2A323C"}, nogrid = {display: false};
+const charts = {};
+function lineChart(id, labels, data, label, color = "#F5A623") {
+  if (!HAS_CHART) return noChart(id);
+  charts[id]?.destroy();
+  charts[id] = new Chart(document.getElementById(id), {
+    type: "line",
+    data: {labels, datasets: [{label, data, borderColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0, fill: false}]},
+    options: {maintainAspectRatio: false, interaction: {mode: "index", intersect: false},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => `${label}: ${fmt(c.parsed.y)}`}}},
+      scales: {x: {grid: nogrid, ticks: {maxTicksLimit: 6}}, y: {grid}}}
+  });
+}
+function barChart(id, labels, datasets, opts = {}) {
+  if (!HAS_CHART) return noChart(id);
+  charts[id]?.destroy();
+  charts[id] = new Chart(document.getElementById(id), {
+    type: "bar", data: {labels, datasets: datasets.map(d => ({borderRadius: 4, borderSkipped: "start", ...d}))},
+    options: {maintainAspectRatio: false, interaction: {mode: "index", intersect: false},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => `${c.dataset.label}: ${fmt(c.parsed.y, opts.d ?? 0)}`}}},
+      scales: {x: {grid: nogrid, ticks: {maxTicksLimit: 8}}, y: {grid, ...(opts.y || {})}}}
+  });
+}
+
+// ---------- tabs
+const sections = [...document.querySelectorAll("main > section")];
+const loaders = {};
+function show(id) {
+  sections.forEach(s => s.hidden = s.id !== id);
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.t === id));
+  try { localStorage.setItem("tab", id); } catch {}
+  if (loaders[id] && !loaders[id].done) { loaders[id].done = true; loaders[id](); }
+}
+$("#tabs").innerHTML = sections.map(s => `<button role="tab" data-t="${s.id}">${s.dataset.title}</button>`).join("");
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.t));
+
+// ---------- overview
+async function chartSymbol(sym) {
+  $("#chartTitle").textContent = `${sym} · close (₹)`;
+  try {
+    const [px, dv] = await Promise.all([api(`/prices/${sym}?days=400`), api(`/delivery/${sym}?days=60`)]);
+    lineChart("priceChart", px.map(r => r.date.slice(0, 10)), px.map(r => r.close), `${sym} close`);
+    barChart("delivChart", dv.map(r => r.date.slice(5, 10)), [{label: "Delivery %", data: dv.map(r => r.deliv_pct), backgroundColor: "#F5A623"}], {d: 1, y: {min: 0, max: 100}});
+  } catch (e) { $("#chartTitle").textContent = "Chart unavailable: " + e.message; }
+}
+loaders.overview = async () => {
+  try {
+    const wl = await api("/watchlist");
+    table($("#wl"), [
+      {h: "Symbol", k: "symbol"},
+      {h: "Close", num: 1, f: r => fmt(r.last_close)},
+      {h: "1D %", num: 1, f: r => fmt(r.chg_1d_pct), c: r => cls(r.chg_1d_pct)},
+      {h: "1M %", num: 1, f: r => fmt(r.chg_1m_pct), c: r => cls(r.chg_1m_pct)},
+      {h: "Deliv %", num: 1, f: r => fmt(r.deliv_pct, 1)},
+      {h: "vs 20d", num: 1, f: r => r.deliv_pct != null && r.deliv_pct_20d ? fmt(r.deliv_pct - r.deliv_pct_20d, 1) : "—",
+        c: r => cls(r.deliv_pct != null && r.deliv_pct_20d ? r.deliv_pct - r.deliv_pct_20d : null)},
+    ], wl, r => chartSymbol(r.symbol));
+    if (wl.length) chartSymbol(wl[0].symbol);
+  } catch (e) { fail($("#wl"), e); }
+  try {
+    const ev = await api("/calendar?days=14&watch_only=true");
+    table($("#next"), [{h: "Symbol", k: "symbol"}, {h: "Event", k: "event_type"},
+      {h: "₹/sh", num: 1, f: r => fmt(r.amount_per_share)}, {h: "Date", f: r => esc(r.ex_date || r.meeting_date)}], ev);
+  } catch (e) { fail($("#next"), e); }
+  try {
+    const f = await api("/filings?limit=6");
+    $("#latestFilings").innerHTML = f.length ? f.map(r => `<p><b>${esc(r.symbol)}</b> <span class="muted">${esc(r.filed_at.slice(0, 10))}</span> · ${esc(r.summary)}
+      ${r.red_flags.length ? `<span class="flag">⚠ ${esc(r.red_flags.map(x => x.flag).join(", "))}</span>` : ""}</p>`).join("") : `<p class="muted">No filings yet.</p>`;
+  } catch (e) { fail($("#latestFilings"), e); }
+};
+
+loaders.filings = async () => {
+  try {
+    const f = await api("/filings?limit=200");
+    table($("#filTbl"), [
+      {h: "Symbol", k: "symbol"}, {h: "Filed", f: r => esc(r.filed_at.slice(0, 10))}, {h: "Period", f: r => esc(r.period_end || "—")},
+      {h: "Rev ₹cr", num: 1, f: r => fmt(r.revenue_cr, 0)}, {h: "YoY %", num: 1, f: r => fmt(r.revenue_yoy_pct, 1), c: r => cls(r.revenue_yoy_pct)},
+      {h: "OPM %", num: 1, f: r => fmt(r.opm_pct, 1)}, {h: "PAT ₹cr", num: 1, f: r => fmt(r.pat_cr, 0)},
+      {h: "PAT YoY %", num: 1, f: r => fmt(r.pat_yoy_pct, 1), c: r => cls(r.pat_yoy_pct)},
+      {h: "Flags", f: r => r.red_flags.length ? `<span class="flag">${esc(r.red_flags.map(x => x.flag).join(", "))}</span>` : "—"},
+      {h: "Method", f: r => `<span class="pill">${esc(r.parse_method)}</span>`},
+    ], f);
+  } catch (e) { fail($("#filTbl"), e); }
+};
+
+loaders.calendar = async () => {
+  try {
+    const ev = await api("/calendar?days=60");
+    table($("#calTbl"), [
+      {h: "Symbol", k: "symbol"}, {h: "Type", k: "event_type"}, {h: "Kind", f: r => esc(r.dividend_type || "")},
+      {h: "₹/share", num: 1, f: r => fmt(r.amount_per_share)}, {h: "Yield %", num: 1, f: r => fmt(r.yield_at_ex_pct, 2)},
+      {h: "Ex-date", f: r => esc(r.ex_date || "—")}, {h: "Record", f: r => esc(r.record_date || "—")},
+      {h: "Meeting", f: r => esc(r.meeting_date || "—")}, {h: "Purpose", k: "purpose"},
+    ], ev);
+  } catch (e) { fail($("#calTbl"), e); }
+};
+
+loaders.smart = async () => {
+  try {
+    const flows = (await api("/fii-dii?days=30")).reverse();
+    const dates = [...new Set(flows.map(r => r.trade_date))];
+    const pick = cat => dates.map(d => flows.find(r => r.trade_date === d && r.category === cat)?.net_cr ?? null);
+    barChart("flowChart", dates.map(d => d.slice(5)), [
+      {label: "FII/FPI", data: pick("FII"), backgroundColor: "#4F8FE8"},
+      {label: "DII", data: pick("DII"), backgroundColor: "#D48A10"}]);
+  } catch (e) { fail($("#flowChart").parentElement, e); }
+  try {
+    table($("#dealTbl"), [{h: "Date", k: "deal_date"}, {h: "Type", k: "kind"}, {h: "Symbol", k: "symbol"}, {h: "Client", k: "client_name"},
+      {h: "Side", k: "side", c: r => r.side === "BUY" ? "up" : "down"}, {h: "Qty", num: 1, f: r => fmt(r.qty, 0)}, {h: "Price", num: 1, f: r => fmt(r.price)}],
+      await api("/deals?days=30"));
+  } catch (e) { fail($("#dealTbl"), e); }
+  try {
+    table($("#insTbl"), [{h: "Date", f: r => esc(r.txn_to || r.disclosed_at)}, {h: "Symbol", k: "symbol"}, {h: "Person", k: "person"},
+      {h: "Category", k: "category"}, {h: "Type", k: "txn_type", c: r => /buy|acq/i.test(r.txn_type) ? "up" : "down"},
+      {h: "Qty", num: 1, f: r => fmt(r.qty, 0)}, {h: "Reg", k: "regulation"}], await api("/insider"));
+  } catch (e) { fail($("#insTbl"), e); }
+};
+
+loaders.backtest = async () => {
+  try { $("#btStrat").innerHTML = (await api("/strategies")).map(s => `<option>${esc(s)}</option>`).join(""); } catch {}
+};
+$("#btForm").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = Object.fromEntries(new FormData(ev.target));
+  const out = $("#btOut");
+  out.innerHTML = "Running…";
+  const cfg = {}; for (const k of ["capital", "risk_per_trade_pct", "max_positions", "atr_stop_mult", "atr_trail_mult"]) cfg[k] = +f[k];
+  try {
+    const r = await api("/backtest", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({strategy: f.strategy, start: f.start || null, config: cfg})});
+    const m = r.metrics;
+    out.innerHTML = `<div class="kpis">
+      ${[["Total return", fmt(m.total_return_pct, 1) + "%"], ["CAGR", fmt(m.cagr_pct, 1) + "%"], ["Max drawdown", fmt(m.max_drawdown_pct, 1) + "%"],
+         ["Sharpe", fmt(m.sharpe)], ["Trades", m.trades], ["Win rate", fmt(m.win_rate_pct, 0) + "%"], ["Charges ₹", fmt(m.total_charges, 0)]]
+        .map(([k, v]) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`).join("")}</div>
+      <h2>Equity (₹)</h2><div class="chart"><canvas id="eqChart"></canvas></div>
+      <h2 style="margin-top:12px">Trades</h2><div class="tbl"><table id="trTbl"></table></div>`;
+    lineChart("eqChart", r.equity.map(e => e.date), r.equity.map(e => e.equity), "Equity");
+    table($("#trTbl"), [{h: "Symbol", k: "symbol"}, {h: "Entry", f: t => esc(t.entry_date.slice(0, 10))}, {h: "₹", num: 1, f: t => fmt(t.entry)},
+      {h: "Qty", num: 1, f: t => fmt(t.qty, 0)}, {h: "Exit", f: t => esc((t.exit_date || "").slice(0, 10))}, {h: "₹", num: 1, f: t => fmt(t.exit)},
+      {h: "Why", k: "exit_reason"}, {h: "P&L ₹", num: 1, f: t => fmt(t.pnl, 0), c: t => cls(t.pnl)}, {h: "R", num: 1, f: t => fmt(t.r)}], r.trades);
+  } catch (e) { out.innerHTML = `<p class="err">Backtest failed: ${esc(e.message)}</p>`; }
+};
+
+loaders.macro = async () => {
+  const names = {REPO: "RBI repo rate", CPI_YOY: "CPI inflation (YoY)", IIP_YOY: "IIP growth (YoY)"};
+  try {
+    const m = await api("/macro");
+    $("#macroKpis").innerHTML = m.length ? m.map(x => `<div class="kpi"><small>${esc(names[x.indicator] || x.indicator)}</small><b>${fmt(x.value)}${esc(x.unit)}</b>
+      <small>${esc(x.as_of)} · ${esc(x.source)}${x.note ? " · " + esc(x.note) : ""}</small></div>`).join("") : `<p class="muted">No macro data yet.</p>`;
+  } catch (e) { fail($("#macroKpis"), e); }
+};
+
+loaders.system = async () => {
+  try {
+    const s = await api("/execution/status");
+    $("#execKpis").innerHTML = [["Mode", s.mode], ["Kite tier", s.kite_tier], ["Kill switch", s.kill_switch ? "ON" : "off"],
+      ["Paper days", `${s.paper_days}/${s.min_paper_days}`]].map(([k, v]) => `<div class="kpi"><small>${k}</small><b>${esc(v)}</b></div>`).join("");
+  } catch (e) { fail($("#execKpis"), e); }
+  try {
+    const src = await api("/sources");
+    table($("#srcTbl"), [{h: "Capability", k: "capability"}, {h: "Chain (in order)", f: r => esc(r.chain.join(" → "))},
+      {h: "Active (free)", f: r => esc(r.active.join(", ") || "—")}], src.chains);
+  } catch (e) { fail($("#srcTbl"), e); }
+};
+
+(async () => {
+  try {
+    const h = await api("/health");
+    const b = $("#dataset");
+    b.textContent = h.dataset === "demo" ? "DEMO DATA (made up)" : `snapshot ${String(h.generated_at || "").slice(0, 16)}`;
+    if (h.dataset === "demo") b.classList.add("demo");
+  } catch (e) { $("#dataset").textContent = "API error: " + e.message; }
+  let start = "overview";
+  try { start = localStorage.getItem("tab") || start; } catch {}
+  show(sections.some(s => s.id === start) ? start : "overview");
+})();
+</script>
+</body>
+</html>

@@ -24,6 +24,10 @@ class Settings:
     db_path: str = field(default_factory=lambda: _env("TERMINAL_DB", str(ROOT / "data" / "terminal.db")))
     cache_dir: str = field(default_factory=lambda: _env("TERMINAL_CACHE", str(ROOT / "data" / "cache")))
     pdf_dir: str = field(default_factory=lambda: _env("TERMINAL_PDFS", str(ROOT / "data" / "pdfs")))
+    macro_csv: str = field(default_factory=lambda: _env("MACRO_CSV", str(ROOT / "data" / "macro_manual.csv")))
+    store_all_eod: bool = field(default_factory=lambda: _env("STORE_ALL_EOD", "0") == "1")
+    # Hosted read-only demo (Vercel sets VERCEL=1): no orders, no scraping
+    public_readonly: bool = field(default_factory=lambda: _env("PUBLIC_READONLY", "1" if os.getenv("VERCEL") else "0") == "1")
 
     # Execution
     mode: str = field(default_factory=lambda: _env("TRADING_MODE", "PAPER").upper())
@@ -40,6 +44,8 @@ class Settings:
     kill_file: str = field(default_factory=lambda: _env("KILL_FILE", str(ROOT / "data" / "KILL_SWITCH")))
 
     # Kite
+    # Kite "personal" (free) = orders + GTT only, NO quotes/historical; "connect" (₹500/mo) adds market data
+    kite_tier: str = field(default_factory=lambda: _env("KITE_TIER", "personal").lower())
     kite_api_key: str = field(default_factory=lambda: _env("KITE_API_KEY", ""))
     kite_api_secret: str = field(default_factory=lambda: _env("KITE_API_SECRET", ""))
     kite_static_ip: str = field(default_factory=lambda: _env("KITE_STATIC_IP", ""))
