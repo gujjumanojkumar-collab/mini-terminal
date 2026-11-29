@@ -3,9 +3,11 @@ name: Collect market data
 # Free nightly collector. Results go to the `data` branch (one commit, overwritten),
 # which the Vercel site reads every ~15 minutes.
 on:
-  schedule:
-    - cron: "17 13 * * 1-5"   # 18:47 IST, after NSE publishes bhavcopy / deals / FII-DII
-    - cron: "43 15 * * 1-5"   # 21:13 IST retry for late files
+  schedule:                   # GitHub cron is UTC; IST = UTC + 5:30. Runs can start a few minutes late.
+    - cron: "37 3 * * 1-5"    # 09:07 IST  pre-open: overnight filings, board outcomes, corporate actions
+    - cron: "7 8 * * 1-5"     # 13:37 IST  midday: new announcements and results
+    - cron: "17 13 * * 1-5"   # 18:47 IST  after close: bhavcopy + delivery %, deals, FII/DII
+    - cron: "43 15 * * 1-5"   # 21:13 IST  retry for late files
   workflow_dispatch: {}
 
 permissions:
