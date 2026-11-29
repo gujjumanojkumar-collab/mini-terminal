@@ -106,12 +106,16 @@ class SymbolResolver:
         "LARSEN": "LT", "L AND T": "LT", "MAHINDRA": "M&M", "M AND M": "M&M", "BAJAJ FINANCE": "BAJFINANCE",
         "HINDUSTAN UNILEVER": "HINDUNILVR", "MARUTI": "MARUTI", "SUN PHARMA": "SUNPHARMA", "NTPC": "NTPC",
         "ONGC": "ONGC", "POWER GRID": "POWERGRID", "BHARTI AIRTEL": "BHARTIARTL", "AIRTEL": "BHARTIARTL",
+        "TECH MAHINDRA": "TECHM", "TECH M": "TECHM", "COAL INDIA": "COALINDIA", "TATA MOTORS": "TATAMOTORS",
+        "TATA STEEL": "TATASTEEL", "ASIAN PAINTS": "ASIANPAINT", "AXIS BANK": "AXISBANK", "KOTAK BANK": "KOTAKBANK",
+        "WIPRO": "WIPRO", "HCL TECH": "HCLTECH", "ADANI PORTS": "ADANIPORTS", "BAJAJ AUTO": "BAJAJ-AUTO",
     }
 
-    def __init__(self, watch: list[dict]):
+    def __init__(self, watch: list[dict], extra_symbols: set[str] | None = None):
         self.watch = watch
-        self.symbols = {w["symbol"].upper() for w in watch}
-        self.by_norm = {_norm(w["symbol"]): w["symbol"] for w in watch}
+        self.symbols = {w["symbol"].upper() for w in watch} | {x.upper() for x in (extra_symbols or set())}
+        self.by_norm = {_norm(x): x for x in (extra_symbols or set())}  # e.g. calendar + NIFTY 500 symbols
+        self.by_norm |= {_norm(w["symbol"]): w["symbol"] for w in watch}
         for w in watch:
             if w.get("name"):
                 self.by_norm[_norm(w["name"])] = w["symbol"]
@@ -126,6 +130,8 @@ class SymbolResolver:
             return self.by_norm[n]
         if p.upper() in self.ALIASES:
             return self.ALIASES[p.upper()]
+        if n in {_norm(k) for k in self.ALIASES}:
+            return next(v for k, v in self.ALIASES.items() if _norm(k) == n)
         close = difflib.get_close_matches(n, list(self.by_norm), n=1, cutoff=0.82)
         if close:
             return self.by_norm[close[0]]
@@ -174,6 +180,15 @@ def parse(text: str, resolver: SymbolResolver) -> Intent:
 
     if re.search(r"\b(brief|briefing|morning|what'?s new|summary of (?:my )?watchlist)\b", low):
         return Intent(kind="briefing", raw=raw)
+    m = re.search(r"\b(bonus|split|sub-?division|dividend|buy ?back|rights(?: issue)?|board meeting)\b", low)
+    if m and re.search(r"\b(explain|what (?:does|is|are)|what's|meaning|mean|tell me (?:about|more)|how does|details?|more about)\b", low):
+        et = {"bonus": "BONUS", "split": "SPLIT", "dividend": "DIVIDEND", "buy back": "BUYBACK", "buyback": "BUYBACK",
+              "board meeting": "BOARD_MEETING"}.get(m.group(1), "RIGHTS" if m.group(1).startswith("rights") else "SPLIT")
+        who = re.sub(r"\b(explain|what|does|is|are|the|mean|meaning|of|tell|me|about|more|how|details?|on|for|this|that|"
+                     r"bonus|split|sub-?division|dividend|buy ?back|rights|issue|board|meeting|share|shares|stock|announced|"
+                     r"jarvis|hey|please|can|you|what's|whats)\b|'s|[?.,!]", " ", t, flags=re.I)
+        who = re.sub(r"\s+", " ", who).strip()
+        return Intent(kind="explain_action", symbol=resolver.resolve(who) if who else resolver.find_in(t), event_type=et, raw=raw)
     if re.search(r"\b(how(?:'s| is| did) the market|market (?:today|update|breadth)|nifty|top (?:gainers|losers)|gainers|losers)\b", low):
         return Intent(kind="market", raw=raw)
     if re.search(r"\b(bulk|block)\s+deals?\b", low):

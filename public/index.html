@@ -53,6 +53,7 @@ button.primary{background:var(--accent);color:#111;border:0;border-radius:6px;pa
 .breadth{display:flex;height:26px;border-radius:6px;overflow:hidden;gap:2px;margin:6px 0}
 .breadth div{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#0B0F14;min-width:0;white-space:nowrap;overflow:hidden}
 .pill{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel2);font-size:12px}
+button.pill{border:1px solid var(--line);color:var(--accent);font:inherit;font-size:12px;padding:6px 10px;cursor:pointer;min-height:32px}
 footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
 @media (max-width:600px){main{padding:12px} .chart{height:220px}}
 
@@ -80,7 +81,7 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
 .pend button{border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:700;cursor:pointer;min-height:44px}
 .pend .ok{background:var(--up);color:#06140c} .pend .no{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
 .code{font-size:20px;letter-spacing:4px;color:var(--text)}
-#jv table{margin-top:6px} #jv h4{margin:12px 0 4px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+#jv table{margin-top:6px} #jv td{white-space:normal;vertical-align:top} #jv td:first-child{width:38%;color:var(--muted)} #jv table{table-layout:fixed} #jv td{overflow-wrap:anywhere} #jv h4{margin:12px 0 4px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
 </style>
 </head>
 <body>
@@ -129,7 +130,7 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
 
   <section id="calendar" data-title="Dividends & Meetings" hidden>
     <div class="card"><h2>Upcoming corporate actions (60 days)</h2><div class="tbl"><table id="calTbl"></table></div>
-      <p class="note">To receive a dividend you must hold the shares at the close of the trading day before the ex-date (T+1 settlement).</p></div>
+      <p class="note">Tap any row (or "Explain") and Jarvis explains what it means for you: eligibility date, a worked example, and links to the official notice. To qualify for any corporate action you must hold the shares at the close of the trading day before the ex-date (T+1 settlement).</p></div>
   </section>
 
   <section id="smart" data-title="Smart Money" hidden>
@@ -175,7 +176,8 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
   </section>
 </main>
 <aside id="jv" hidden aria-live="polite">
-  <div class="top"><b>JARVIS</b><span class="muted" id="jvEngine"></span><button class="x" id="jvClose" aria-label="Close">×</button></div>
+  <div class="top"><b>JARVIS</b><span class="muted" id="jvEngine"></span>
+    <span><button class="x" id="jvSpeak" aria-label="Read aloud" title="Read aloud">🔊</button><button class="x" id="jvClose" aria-label="Close">×</button></span></div>
   <div class="you" id="jvYou"></div>
   <div class="say" id="jvSay">Hold the button and ask: "give me my morning briefing".</div>
   <div id="jvPend"></div>
@@ -276,7 +278,8 @@ loaders.overview = async () => {
   try {
     const ev = await api("/calendar?days=14&watch_only=true");
     table($("#next"), [{h: "Symbol", k: "symbol"}, {h: "Event", k: "event_type"},
-      {h: "₹/sh", num: 1, f: r => fmt(r.amount_per_share)}, {h: "Date", f: r => esc(r.ex_date || r.meeting_date)}], ev);
+      {h: "₹/sh", num: 1, f: r => fmt(r.amount_per_share)}, {h: "Date", f: r => esc(r.ex_date || r.meeting_date)},
+      {h: "", f: r => `<button class="pill" type="button">Explain</button>`}], ev, explainEvent);
   } catch (e) { fail($("#next"), e); }
   try {
     const f = await api("/filings?limit=6");
@@ -332,7 +335,8 @@ loaders.calendar = async () => {
       {h: "₹/share", num: 1, f: r => fmt(r.amount_per_share)}, {h: "Yield %", num: 1, f: r => fmt(r.yield_at_ex_pct, 2)},
       {h: "Ex-date", f: r => esc(r.ex_date || "—")}, {h: "Record", f: r => esc(r.record_date || "—")},
       {h: "Meeting", f: r => esc(r.meeting_date || "—")}, {h: "Purpose", k: "purpose"},
-    ], ev);
+      {h: "", f: r => `<button class="pill" type="button">Explain</button> ${nseLink(r.symbol)}`},
+    ], ev, explainEvent);
   } catch (e) { fail($("#calTbl"), e); }
 };
 
@@ -539,6 +543,14 @@ $("#jvBtn").addEventListener("pointerdown", e => { e.preventDefault(); jvDown = 
 $("#jvBtn").addEventListener("pointerup", () => { if (JV.recording && Date.now() - jvDown > 400) jvStop(); });
 $("#jvBtn").addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); JV.recording ? jvStop() : jvStart(); } });
 $("#jvClose").onclick = () => { $("#jv").hidden = true; speechSynthesis?.cancel(); };
+$("#jvSpeak").onclick = () => browserSpeak($("#jvSay").textContent);
+// explain a calendar row in the Jarvis panel (shown, not spoken: tap 🔊 to hear it)
+async function explainEvent(ev) {
+  jvOpen(); $("#jvYou").textContent = `About: ${ev.symbol} · ${ev.purpose || ev.event_type}`; $("#jvSay").textContent = "…";
+  try { const r = await api(`/agent/explain/${ev.id}`); jvRender(r); $("#jvSay").textContent = r.speech; }
+  catch (e) { $("#jvSay").textContent = "Couldn't load the explanation: " + e.message; }
+}
+const nseLink = sym => `<a href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(sym)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open ${esc(sym)} on NSE">NSE ↗</a>`;
 $("#jvForm").onsubmit = e => { e.preventDefault(); jvStop(); const t = $("#jvText").value.trim(); $("#jvText").value = ""; jvAskText(t); };
 
 // ---- Hands-free: openWakeWord on the local server, else browser keyword spotting ("Jarvis ...")

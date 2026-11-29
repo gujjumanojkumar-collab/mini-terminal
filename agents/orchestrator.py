@@ -38,8 +38,14 @@ class Jarvis:
     def __init__(self, settings, conn):
         self.s, self.conn = settings, conn
 
+    def known_symbols(self) -> set[str]:
+        syms = {r[0] for r in self.conn.execute("SELECT DISTINCT symbol FROM dividend_calendar")}
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='index_snapshot'").fetchone():
+            syms |= {r[0] for r in self.conn.execute("SELECT DISTINCT symbol FROM index_snapshot WHERE is_index=0")}
+        return syms
+
     def understand(self, text: str) -> Intent:
-        intent = parse(text, SymbolResolver(db.watchlist(self.conn)))
+        intent = parse(text, SymbolResolver(db.watchlist(self.conn), self.known_symbols()))
         if intent.kind == "unknown" and self.s.jarvis_llm == "ollama":
             try:
                 from .llm import parse_intent
@@ -80,6 +86,19 @@ class Jarvis:
             return briefing.dividends(self.conn, intent)
         if k == "market":
             return briefing.market(self.conn)
+        if k == "explain_action":
+            from .explain import explain
+
+            if not intent.symbol and intent.event_type:
+                today = __import__("datetime").date.today().isoformat()
+                ups = db.rows(self.conn, "SELECT DISTINCT symbol FROM dividend_calendar WHERE event_type=? "
+                                         "AND COALESCE(ex_date, meeting_date) >= ?", (intent.event_type, today))
+                if len(ups) == 1:  # only one upcoming bonus/split/...: that must be the one
+                    intent.symbol = ups[0]["symbol"]
+            if not intent.symbol:
+                return AgentReply(agent="explain", ok=False, title="Which stock?",
+                                  speech="Which company's corporate action should I explain? For example: explain the TECHM bonus.")
+            return explain(self.conn, intent.symbol, intent.event_type)
         if k == "prepare_order":
             return guardrail.prepare(self.conn, self.s, intent, session_id)
         if k == "confirm":

@@ -57,6 +57,7 @@ def parse_full_bhavdata(raw: bytes | str, expected: date | None = None, series=E
         "close": num("CLOSE_PRICE"),
         "prev_close": num("PREV_CLOSE"),
         "volume": num("TTL_TRD_QNTY"),
+        "value": num("TURNOVER_LACS") * 1e5,  # rupees
         "deliv_qty": num("DELIV_QTY"),
         "deliv_pct": num("DELIV_PER"),
         "source": "nse_full_bhavdata",
@@ -79,6 +80,7 @@ def parse_udiff(raw: bytes | str, expected: date | None = None, series=EQUITY_SE
         "open": df["OpnPric"], "high": df["HghPric"], "low": df["LwPric"], "close": df["ClsPric"],
         "prev_close": df.get("PrvsClsgPric"),
         "volume": df["TtlTradgVol"],
+        "value": df.get("TtlTrfVal"),
         "deliv_qty": None, "deliv_pct": None,
         "source": "nse_udiff",
     })

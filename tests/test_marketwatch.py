@@ -82,3 +82,76 @@ def test_jarvis_market_answer_and_briefing(settings, conn, tmp_path):
     assert "UPA" in rep.speech
     brief = Jarvis(settings, conn).handle("give me my morning briefing", "m1")
     assert brief.speech.startswith("On ") and len([x for x in brief.speech.split(". ") if x]) <= 4
+
+
+# ------------------------------------------------------------- fallback: rebuild from bhavcopy (API retired)
+from data_adapters.nse_marketwatch import build_from_bhavcopy, parse_constituents, parse_ind_close  # noqa: E402
+
+
+def test_constituents_and_index_close_parsers():
+    assert parse_constituents("Company Name,Industry,Symbol,Series,ISIN Code\nTech Mahindra Ltd.,IT,TECHM,EQ,INE669C01036\n") == ["TECHM"]
+    raw = ("Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value,Points Change,"
+           "Change(%),Volume,Turnover (Rs. Cr.),P/E,P/B,Div Yield\n"
+           "Nifty 500,30-11-2026,23949.35,24100.00,23900.00,24049.35,100.00,0.42,1000,85000.5,22,3.5,1.2\n")
+    r = parse_ind_close(raw, "NIFTY 500", date(2026, 11, 30))
+    assert r["ltp"] == 24049.35 and r["prev_close"] == 23949.35 and r["pct_change"] == 0.42 and r["value"] == 85000.5e7
+
+
+def test_rebuild_carries_52w_and_changes_forward():
+    prev = {"AAA": [{"trade_date": "2026-11-27", "ltp": 100.0, "high_52w": 120.0, "low_52w": 80.0, "chg_30d": 10.0, "chg_365d": 20.0},
+                    {"trade_date": "2026-10-20", "ltp": 90.0, "high_52w": 120.0, "low_52w": 80.0, "chg_30d": None, "chg_365d": None}],
+            "NIFTY 500": [{"trade_date": "2026-11-27", "ltp": 23949.35, "high_52w": 24241.9, "low_52w": 20385.65}]}
+    eod = [{"symbol": "AAA", "series": "EQ", "open": 101, "high": 125.0, "low": 99, "close": 110.0, "prev_close": 100.0, "volume": 10, "value": 1100.0},
+           {"symbol": "ZZZ", "series": "EQ", "open": 1, "high": 1, "low": 1, "close": 1, "prev_close": 1, "volume": 1, "value": 1}]
+    idx = {"index_name": "NIFTY 500", "trade_date": "2026-11-30", "symbol": "NIFTY 500", "is_index": 1, "high": 24300.0, "low": 23900.0, "ltp": 24049.35}
+    rows = build_from_bhavcopy(eod, ["AAA", "MISSING"], "NIFTY 500", date(2026, 11, 30), prev, idx)
+    assert [r["symbol"] for r in rows] == ["NIFTY 500", "AAA"]  # ZZZ not a member, MISSING not traded
+    a = rows[1]
+    assert a["pct_change"] == 10.0 and a["high_52w"] == 125.0 and a["low_52w"] == 80.0  # new 52-week high taken
+    assert a["chg_30d"] == round(100 * (110 / 90 - 1), 2)  # stored price from >= 30 days ago
+    assert a["chg_365d"] == round(100 * (1.2 * 110 / 100 - 1), 2)  # rolled forward from the last known figure
+    assert rows[0]["high_52w"] == 24300.0 and rows[0]["low_52w"] == 20385.65
+
+
+def test_job_rebuilds_when_api_is_gone(settings, conn, tmp_path, monkeypatch):
+    import pandas as pd
+
+    from data_adapters import AdapterError, NotAvailable
+
+    _demo_market(conn, tmp_path)  # 27 Nov snapshot: UPA, DNB, FLAT
+
+    class Http:
+        def get(self, url):
+            raise NotAvailable("offline")
+
+    class Reg:
+        def call(self, cap, method, *a):
+            if cap == "index_snapshot":
+                raise NotAvailable("404 https://www.nseindia.com/api/equity-stockIndices")
+            d = a[0]
+            if d.weekday() >= 5 or d > date(2026, 11, 30):
+                raise NotAvailable("no file")
+            return pd.DataFrame([{"symbol": s, "series": "EQ", "open": 1, "high": h, "low": 1, "close": c, "prev_close": p,
+                                  "volume": 5, "value": 50.0} for s, h, c, p in (("UPA", 130, 120, 110), ("DNB", 95, 92, 90))])
+
+        def get(self, name):
+            return type("A", (), {"http": Http()})()
+
+    monkeypatch.setattr(jobs, "registry", lambda s=None: Reg())
+    monkeypatch.setattr(jobs, "date", type("D", (date,), {"today": staticmethod(lambda: date(2026, 11, 30))}))
+    out = jobs.refresh_index_snapshot(settings, conn, indices=("NIFTY 500",))
+    assert out["NIFTY 500"] == 2  # FLAT didn't trade in this fake bhavcopy
+    from terminal.api import market_overview
+
+    m = market_overview(conn, "NIFTY 500")
+    assert m["trade_date"] == "2026-11-30" and m["source"] == "nse_bhavcopy"
+    assert {g["symbol"] for g in m["gainers"]} == {"UPA", "DNB"} and m["gainers"][0]["high_52w"] == 130
+
+
+def test_jarvis_market_without_index_row(settings, conn):
+    db.insert(conn, "index_snapshot", dict(index_name="NIFTY 500", trade_date="2026-11-30", symbol="UPA", is_index=0,
+                                            ltp=120.0, pct_change=9.1, value=1.0))
+    from agents.orchestrator import Jarvis
+
+    r = Jarvis(settings, conn).handle("how's the market?", "m2")
+    assert r.ok and "1 Nifty 500 stocks rose" in r.speech

@@ -75,13 +75,16 @@ def market_line(conn, index_name: str = "NIFTY 500") -> str | None:
         m = market_overview(conn, index_name, top=1)
     except Exception:  # noqa: BLE001 - no snapshot table yet
         return None
-    if not m or not m.get("index"):
+    if not m or not m["breadth"]["total"]:
         return None
-    i, b, g = m["index"], m["breadth"], (m["gainers"] or [{}])[0]
-    move = "rose" if (i["pct_change"] or 0) >= 0 else "fell"
+    i, b, g = m.get("index") or {}, m["breadth"], (m["gainers"] or [{}])[0]
     top = f"; top gainer {g['symbol']} {g['pct_change']:+.1f} percent" if g.get("symbol") else ""
+    if i.get("pct_change") is None:  # index level unavailable: breadth only
+        return (f"On {_spoken_date(m['trade_date'])}, {b['advances']} {index_name.title()} stocks rose and "
+                f"{b['declines']} fell{top}.")
+    move = "rose" if i["pct_change"] >= 0 else "fell"
     return (f"On {_spoken_date(m['trade_date'])} the {index_name.title()} {move} "
-            f"{abs(i['pct_change'] or 0):.2f} percent, with {b['advances']} stocks up and {b['declines']} down{top}.")
+            f"{abs(i['pct_change']):.2f} percent, with {b['advances']} stocks up and {b['declines']} down{top}.")
 
 
 def market(conn) -> AgentReply:
@@ -92,7 +95,7 @@ def market(conn) -> AgentReply:
         return AgentReply(agent=NAME, ok=False, title="Market", speech="I don't have a market snapshot yet.")
     t = lambda title, rows: Table(title=title, columns=["Symbol", "LTP", "% change"],  # noqa: E731
                                   rows=[[r["symbol"], r["ltp"], r["pct_change"]] for r in rows])
-    return AgentReply(agent=NAME, title=f"NIFTY 500 · {m['trade_date']}", speech=market_line(conn),
+    return AgentReply(agent=NAME, title=f"NIFTY 500 · {m['trade_date']}", speech=market_line(conn) or "Here is the latest market snapshot.",
                       tables=[t("Top gainers", m["gainers"]), t("Top losers", m["losers"]), t("Most traded", m["most_traded"])])
 
 

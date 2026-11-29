@@ -59,6 +59,14 @@ def build(ctx: Callable[[], tuple]) -> APIRouter:
         p = guardrail.pending_for(conn, session_id)
         return guardrail._view(p).model_dump() if p else None
 
+    @r.get("/explain/{event_id}", response_model=AgentReply)
+    def explain_event(event_id: int):
+        """Explain one calendar row (clicked in the dashboard)."""
+        from .explain import explain
+
+        s, conn = ctx()
+        return explain(conn, event_id=event_id)
+
     @r.post("/scan")
     def scan():
         s, conn = ctx()

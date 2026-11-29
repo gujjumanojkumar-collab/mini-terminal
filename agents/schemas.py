@@ -16,6 +16,7 @@ IntentKind = Literal[
     "bulk_deals",      # "any bulk deals in my watchlist today?"
     "dividends",       # "upcoming dividends"
     "market",          # "how's the market?" / "top gainers today"
+    "explain_action",  # "explain the TECHM bonus" / "what does the Tech Mahindra split mean?"
     "prepare_order",   # "prepare a GTT buy order for ITC at 452"
     "confirm",         # "confirm 4 7 2 1"
     "cancel",          # "cancel" / "cancel the order"
@@ -33,6 +34,7 @@ class Intent(BaseModel):
     stop: float | None = Field(None, gt=0)
     target: float | None = Field(None, gt=0)
     code: str | None = None  # confirmation code spoken by the user
+    event_type: str | None = None  # BONUS / SPLIT / DIVIDEND / BUYBACK / RIGHTS / BOARD_MEETING (explain_action)
     topics: list[Literal["board_meeting", "delivery", "filings", "price", "deals"]] = []
     raw: str = ""
     parsed_by: Literal["rules", "llm"] = "rules"

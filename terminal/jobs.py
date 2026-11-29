@@ -333,9 +333,58 @@ def refresh_index_snapshot(settings=None, conn=None, indices=("NIFTY 500",)) -> 
         try:
             out[idx] = _store_index_rows(conn, reg.call("index_snapshot", "index_snapshot", idx))
         except (AdapterError, NotAvailable) as e:
-            log.warning("index snapshot %s failed: %s", idx, e)
-            out[idx] = 0
+            # NSE retired /api/equity-stockIndices (404): rebuild the snapshot from the bhavcopy instead
+            log.info("index API unavailable for %s (%s); rebuilding from bhavcopy", idx, e)
+            try:
+                out[idx] = _store_index_rows(conn, _index_from_bhavcopy(conn, reg, idx))
+            except (AdapterError, NotAvailable, ValueError) as e2:
+                log.warning("index snapshot %s failed: %s", idx, e2)
+                out[idx] = 0
     return out
+
+
+def _index_from_bhavcopy(conn, reg, idx: str) -> list[dict]:
+    from data_adapters.nse_marketwatch import IND_CLOSE_URL, INDEX_LISTS, build_from_bhavcopy, parse_constituents, parse_ind_close
+
+    d, eod = date.today(), None
+    for _ in range(8):  # latest trading day with a bhavcopy (already cached by load_eod)
+        try:
+            eod = reg.call("eod_prices", "eod", d)
+            break
+        except (NotAvailable, AdapterError):
+            d -= timedelta(days=1)
+    if eod is None:
+        raise NotAvailable("no recent bhavcopy")
+    have = conn.execute("SELECT source FROM index_snapshot WHERE index_name=? AND trade_date=? AND is_index=0 LIMIT 1",
+                        (idx, d.isoformat())).fetchone()
+    if have and have[0] != "nse_bhavcopy":
+        log.info("%s %s already loaded from %s; not overwriting with a rebuild", idx, d, have[0])
+        return []
+    http = reg.get("nse_archives").http
+    members = []
+    if idx in INDEX_LISTS:
+        try:
+            members = parse_constituents(http.get(INDEX_LISTS[idx]).content)
+        except (AdapterError, NotAvailable, ValueError) as e:
+            log.info("constituent list download failed (%s); using the last stored snapshot", e)
+    if not members:
+        members = [r[0] for r in conn.execute(
+            "SELECT symbol FROM index_snapshot WHERE index_name=? AND is_index=0 AND trade_date="
+            "(SELECT MAX(trade_date) FROM index_snapshot WHERE index_name=?)", (idx, idx))]
+    if not members:
+        raise NotAvailable(f"don't know the members of {idx} yet (add a Market Watch CSV to imports/marketwatch/)")
+    index_row = None
+    try:
+        index_row = parse_ind_close(http.get(IND_CLOSE_URL.format(d=d)).content, idx, d)
+    except (AdapterError, NotAvailable, ValueError) as e:
+        log.info("index close file unavailable: %s", e)
+    hist: dict[str, list[dict]] = {}
+    for r in db.rows(conn, "SELECT * FROM index_snapshot WHERE index_name=? AND trade_date<? AND trade_date>=? "
+                           "ORDER BY trade_date DESC", (idx, d.isoformat(), (d - timedelta(days=400)).isoformat())):
+        hist.setdefault(r["symbol"], []).append(r)
+    rows = build_from_bhavcopy(eod.to_dict("records"), members, idx, d, hist, index_row)
+    log.info("%s rebuilt from bhavcopy for %s: %d of %d members", idx, d, len(rows) - bool(index_row), len(members))
+    return rows
 
 
 def refresh_macro(settings=None, conn=None) -> int:
