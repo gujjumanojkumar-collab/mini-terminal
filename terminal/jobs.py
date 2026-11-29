@@ -186,7 +186,8 @@ def refresh_xbrl(settings=None, conn=None, per_symbol: int = 6) -> int:
         if br.open:
             break
         try:
-            listings = reg.call("financials", "list_results", sym)
+            # without a date range NSE returns an old page (seen: nothing after Dec 2024), so ask for ~15 months
+            listings = reg.call("financials", "list_results", sym, "Quarterly", date.today() - timedelta(days=460), date.today())
             br.ok()
         except (AdapterError, NotAvailable) as e:
             log.warning("XBRL list %s failed: %s", sym, e)

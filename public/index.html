@@ -6,6 +6,8 @@
 <title>Mini Terminal · NSE/BSE</title>
 <meta name="description" content="Personal research terminal for Indian equities: filings, dividends, delivery %, deals, FII/DII, backtests.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230B0F14'/><path d='M5 22l6-7 5 4 10-11' stroke='%23F5A623' stroke-width='3' fill='none'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
 <style>
 :root{
@@ -16,31 +18,73 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none !important}
-html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+body{background:
+  radial-gradient(900px 420px at 8% -8%, rgba(245,166,35,.10), transparent 60%),
+  radial-gradient(800px 420px at 100% 0%, rgba(79,143,232,.09), transparent 60%),
+  linear-gradient(rgba(255,255,255,.018) 1px, transparent 1px) 0 0/100% 28px,
+  var(--bg);background-attachment:fixed}
 a{color:var(--accent)}
-header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;padding:14px 16px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
-header h1{font-size:18px;margin:0;letter-spacing:.5px}
-header h1 span{color:var(--accent)}
+.top-wrap{position:sticky;top:0;z-index:5;background:rgba(11,15,20,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 16px 8px}
+header h1{font:700 19px/1 "Space Grotesk",system-ui,sans-serif;margin:0;letter-spacing:.3px;display:flex;align-items:center;gap:10px}
+header h1 span{background:linear-gradient(90deg,#F5A623,#FFD27A);-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo{width:30px;height:30px;flex:none;filter:drop-shadow(0 0 10px rgba(245,166,35,.35))}
+/* ticker tape */
+.ticker{overflow:hidden;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(20,26,34,.95),rgba(27,35,45,.95));
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.ticker .track{display:inline-flex;gap:28px;padding:7px 0;white-space:nowrap;animation:tick 60s linear infinite;will-change:transform}
+.ticker:hover .track{animation-play-state:paused}
+.ticker .it{font-size:12.5px;color:var(--muted)} .ticker .it b{color:var(--text);margin-right:6px}
+.ticker .sep{color:#3a4450}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
 .badge.demo{border-color:var(--warn);color:var(--warn)}
-nav{display:flex;gap:4px;overflow-x:auto;padding:6px 12px;border-bottom:1px solid var(--line);scrollbar-width:none}
-nav button{background:none;border:0;color:var(--muted);font:inherit;padding:8px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;min-height:40px}
-nav button[aria-selected=true]{color:var(--accent);background:var(--panel)}
+nav{display:flex;gap:2px;overflow-x:auto;padding:4px 12px 0;border-bottom:1px solid var(--line);scrollbar-width:none}
+nav button{position:relative;background:none;border:0;color:var(--muted);font:inherit;padding:10px 12px;border-radius:8px 8px 0 0;cursor:pointer;white-space:nowrap;min-height:42px;transition:color .15s,background .15s}
+nav button:hover{color:var(--text);background:rgba(255,255,255,.03)}
+nav button .ico{margin-right:6px;opacity:.85}
+nav button .cnt{margin-left:6px;background:var(--down);color:#fff;border-radius:99px;padding:0 6px;font-size:11px;font-weight:700}
+nav button[aria-selected=true]{color:var(--text);background:linear-gradient(180deg,rgba(245,166,35,.10),transparent)}
+nav button[aria-selected=true]::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:linear-gradient(90deg,#F5A623,#FFD27A)}
 main{padding:16px;max-width:1400px;margin:0 auto}
 section[hidden]{display:none}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
-.card h2{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:0 0 10px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.025),transparent 120px),var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;
+  box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 12px 30px -18px rgba(0,0,0,.8);transition:border-color .2s,box-shadow .2s}
+.card:hover{border-color:#36414d;box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 16px 36px -18px rgba(0,0,0,.9),0 0 0 1px rgba(245,166,35,.06)}
+.card h2{font:600 12px/1.2 "Space Grotesk",system-ui,sans-serif;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted);margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.card h2::before{content:"";width:6px;height:6px;border-radius:2px;background:var(--accent);box-shadow:0 0 8px rgba(245,166,35,.6)}
+main section:not([hidden]){animation:rise .35s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.ticker .track,main section:not([hidden]){animation:none}}
+/* hero market strip */
+.hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,2fr) minmax(0,1fr);gap:18px;align-items:center;margin-bottom:16px;padding:18px 20px;border-radius:16px;
+  border:1px solid rgba(245,166,35,.25);background:radial-gradient(500px 160px at 0% 0%,rgba(245,166,35,.14),transparent 70%),linear-gradient(135deg,#17202a,#121820)}
+.hero .lvl small{display:block;color:var(--muted);font-size:12px;letter-spacing:1px;text-transform:uppercase}
+.hero .lvl b{font:700 30px/1.1 "Space Grotesk",system-ui,sans-serif;letter-spacing:.5px}
+.hero .lvl .chg{font-size:15px;font-weight:700;margin-left:6px}
+.hero .meta{font-size:12px;color:var(--muted);text-align:right}
+.hero .meta a{display:inline-block;margin-top:6px}
+@media (max-width:760px){.hero{grid-template-columns:1fr}.hero .meta{text-align:left}}
+.spark{display:block}
+.chip{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11.5px;font-weight:600;border:1px solid var(--line);color:var(--muted)}
+.chip.hot{border-color:rgba(255,107,107,.5);color:#FFB3B3;background:rgba(255,107,107,.08)}
+.chip.soon{border-color:rgba(255,176,32,.5);color:#FFD07A;background:rgba(255,176,32,.08)}
+.t-DIVIDEND{color:#7FE3B0;background:rgba(61,214,140,.12)} .t-BONUS{color:#FFD07A;background:rgba(245,166,35,.14)}
+.t-SPLIT{color:#9CC3FF;background:rgba(79,143,232,.15)} .t-RIGHTS{color:#D7B4FF;background:rgba(167,120,255,.15)}
+.t-BUYBACK{color:#7FE0E6;background:rgba(56,190,201,.14)}
 .tbl{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--panel)}
+th{color:var(--muted);font-weight:500;font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;position:sticky;top:0;background:var(--panel)}
+tbody tr{transition:background .12s}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 tr.click{cursor:pointer} tr.click:hover td{background:var(--panel2)}
 .up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)} .flag{color:var(--down)}
 .kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-bottom:12px}
-.kpi{background:var(--panel2);border-radius:8px;padding:10px}
-.kpi b{display:block;font-size:20px;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi{background:linear-gradient(180deg,#1e2731,#19212a);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;padding:10px 12px}
+.kpi b{display:block;font:700 21px/1.25 "Space Grotesk",system-ui,sans-serif;margin-top:2px;font-variant-numeric:tabular-nums}
 .kpi small{color:var(--muted)}
 .chart{position:relative;height:260px} .chart.sm{height:170px}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:-4px 0 8px}
@@ -60,7 +104,9 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
 
 /* ---------- Jarvis */
 .jv-controls{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-#jvBtn{background:var(--accent);color:#111;border:0;border-radius:99px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:42px;touch-action:none;user-select:none}
+#jvBtn{background:linear-gradient(135deg,#F5A623,#FFC861);color:#111;border:0;border-radius:99px;padding:9px 18px;font:inherit;font-weight:700;cursor:pointer;min-height:42px;touch-action:none;user-select:none;
+  box-shadow:0 6px 20px -6px rgba(245,166,35,.6);transition:transform .12s,box-shadow .12s}
+#jvBtn:hover{transform:translateY(-1px);box-shadow:0 10px 26px -6px rgba(245,166,35,.7)}
 #jvBtn.rec{background:var(--down);color:#fff;animation:pulse 1s infinite}
 #jvBtn.busy{opacity:.7}
 @keyframes pulse{50%{box-shadow:0 0 0 8px rgba(255,107,107,.25)}}
@@ -86,8 +132,14 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
 </style>
 </head>
 <body>
+<div class="top-wrap">
 <header>
-  <h1>Mini Terminal <span>NSE/BSE</span></h1>
+  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFD27A"/><stop offset="1" stop-color="#F5A623"/></linearGradient></defs>
+    <rect x="1" y="1" width="30" height="30" rx="8" fill="#121820" stroke="url(#lg)" stroke-width="1.5"/>
+    <rect x="7" y="13" width="3" height="10" rx="1" fill="#FF6B6B"/><rect x="12.5" y="9" width="3" height="12" rx="1" fill="#3DD68C"/>
+    <rect x="18" y="15" width="3" height="8" rx="1" fill="#FF6B6B"/><rect x="23" y="7" width="3" height="13" rx="1" fill="#3DD68C"/>
+    <path d="M5 25 L11 18 L16 20 L27 9" stroke="url(#lg)" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    Mini Terminal <span>NSE/BSE</span></h1>
   <span id="dataset" class="badge">loading…</span>
   <span class="badge" id="modeBadge">paper mode</span>
   <div class="jv-controls">
@@ -96,9 +148,16 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
     <button id="jvBtn" type="button" aria-label="Ask Jarvis">💬 Ask Jarvis</button>
   </div>
 </header>
+<div class="ticker" id="ticker" hidden aria-label="Market ticker"><div class="track" id="tickTrack"></div></div>
 <nav role="tablist" id="tabs"></nav>
+</div>
 <main>
   <section id="overview" data-title="Overview">
+    <div class="hero" id="hero" hidden>
+      <div class="lvl" id="heroLvl"></div>
+      <div><div class="breadth" id="heroBreadth"></div><div class="note" id="heroNote" style="margin-top:4px"></div></div>
+      <div class="meta" id="heroMeta"></div>
+    </div>
     <div class="grid">
       <div class="card"><h2>Watchlist</h2><div class="tbl"><table id="wl"></table></div>
         <p class="note">Tap a row to chart it. Delivery % = share of traded volume actually delivered ("smart money" signal); compared with its 20-day average.</p></div>
@@ -269,7 +328,12 @@ function show(id) {
   try { localStorage.setItem("tab", id); } catch {}
   if (loaders[id] && !loaders[id].done) { loaders[id].done = true; loaders[id](); }
 }
-$("#tabs").innerHTML = sections.map(s => `<button role="tab" data-t="${s.id}">${s.dataset.title}</button>`).join("");
+const ICONS = {overview: "◉", alerts: "🔔", market: "📈", filings: "📄", calendar: "📅", smart: "🏦", backtest: "🧪", macro: "🌐", system: "⚙"};
+$("#tabs").innerHTML = sections.map(s => `<button role="tab" data-t="${s.id}"><span class="ico" aria-hidden="true">${ICONS[s.id] || "•"}</span>${s.dataset.title}<span class="cnt" hidden></span></button>`).join("");
+function setAlertCount(n) {
+  const c = document.querySelector('#tabs button[data-t="alerts"] .cnt');
+  if (c) { c.textContent = n; c.hidden = !n; c.title = `${n} deadline(s) today/tomorrow`; }
+}
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.t));
 
 // ---------- overview
@@ -287,14 +351,17 @@ loaders.overview = async () => {
     table($("#wl"), [
       {h: "Symbol", k: "symbol"},
       {h: "Close", num: 1, f: r => fmt(r.last_close)},
-      {h: "1D %", num: 1, f: r => fmt(r.chg_1d_pct), c: r => cls(r.chg_1d_pct)},
+      {h: "1D %", num: 1, f: r => arrow(r.chg_1d_pct), c: r => cls(r.chg_1d_pct)},
+      {h: "30 days", f: r => `<span class="spk" data-s="${esc(r.symbol)}"></span>`},
       {h: "1M %", num: 1, f: r => fmt(r.chg_1m_pct), c: r => cls(r.chg_1m_pct)},
       {h: "Deliv %", num: 1, f: r => fmt(r.deliv_pct, 1)},
       {h: "vs 20d", num: 1, f: r => r.deliv_pct != null && r.deliv_pct_20d ? fmt(r.deliv_pct - r.deliv_pct_20d, 1) : "—",
         c: r => cls(r.deliv_pct != null && r.deliv_pct_20d ? r.deliv_pct - r.deliv_pct_20d : null)},
     ], wl, r => chartSymbol(r.symbol));
     if (wl.length) chartSymbol(wl[0].symbol);
+    wl.forEach(r => drawSpark(r.symbol));
   } catch (e) { fail($("#wl"), e); }
+  loadHero();
   try {
     const ev = await api("/calendar?days=14&watch_only=true");
     table($("#next"), [{h: "Symbol", k: "symbol"}, {h: "Event", k: "event_type"},
@@ -307,6 +374,61 @@ loaders.overview = async () => {
       ${r.red_flags.length ? `<span class="flag">⚠ ${esc(r.red_flags.map(x => x.flag).join(", "))}</span>` : ""}</p>`).join("") : `<p class="muted">No filings yet.</p>`;
   } catch (e) { fail($("#latestFilings"), e); }
 };
+
+// ---------- visual helpers
+const arrow = v => v == null ? "—" : `${v >= 0 ? "▲" : "▼"} ${fmt(Math.abs(v))}`;
+async function drawSpark(sym) {
+  const el = document.querySelector(`.spk[data-s="${CSS.escape(sym)}"]`);
+  if (!el) return;
+  try {
+    const px = (await api(`/prices/${encodeURIComponent(sym)}?days=30`)).map(r => r.close).filter(v => v != null);
+    if (px.length < 2) return;
+    const w = 84, h = 24, lo = Math.min(...px), hi = Math.max(...px), span = hi - lo || 1;
+    const pts = px.map((v, i) => [(i / (px.length - 1)) * (w - 2) + 1, h - 2 - ((v - lo) / span) * (h - 4)]);
+    const up = px[px.length - 1] >= px[0], col = up ? "#3DD68C" : "#FF6B6B";
+    const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+    const last = pts[pts.length - 1];
+    el.innerHTML = `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(sym)} 30-day trend ${up ? "up" : "down"}">
+      <path d="${d} L${w - 1} ${h} L1 ${h} Z" fill="${col}" opacity=".12"/><path d="${d}" stroke="${col}" stroke-width="1.6" fill="none" stroke-linejoin="round"/>
+      <circle cx="${last[0]}" cy="${last[1]}" r="2.2" fill="${col}"/><title>${esc(sym)}: ${fmt(px[0])} → ${fmt(px[px.length - 1])}</title></svg>`;
+  } catch {}
+}
+async function loadHero() {
+  try {
+    const [m, al] = await Promise.all([api("/market?top=3"), api("/alerts").catch(() => null)]);
+    if (!m) return;
+    const i = m.index || {}, b = m.breadth;
+    $("#heroLvl").innerHTML = `<small>${esc(m.index_name)} · ${esc(m.trade_date)}</small><b>${i.ltp != null ? fmt(i.ltp) : "—"}</b>`
+      + (i.pct_change != null ? `<span class="chg ${cls(i.pct_change)}">${arrow(i.pct_change)}%</span>` : "");
+    const pct = n => 100 * n / Math.max(b.total, 1);
+    $("#heroBreadth").innerHTML = `<div style="flex:${pct(b.advances)};background:var(--up)">▲ ${b.advances} up</div>
+      ${b.unchanged ? `<div style="flex:${pct(b.unchanged)};background:#6B7480">${b.unchanged}</div>` : ""}
+      <div style="flex:${pct(b.declines)};background:var(--down)">▼ ${b.declines} down</div>`;
+    const g = (m.gainers || [])[0], l = (m.losers || [])[0];
+    $("#heroNote").innerHTML = (g ? `Top gainer <b>${esc(g.symbol)}</b> <span class="up">${arrow(g.pct_change)}%</span>` : "")
+      + (l ? ` · top loser <b>${esc(l.symbol)}</b> <span class="down">${arrow(l.pct_change)}%</span>` : "")
+      + ` · ${b.near_52w_high} near 52-week highs`;
+    const next = al && al.items.find(a => a.days_left >= 0);
+    $("#heroMeta").innerHTML = next ? `Next deadline<br><b style="color:var(--text)">${esc(next.symbol)} · ${esc(next.type_label)}</b><br>buy by ${esc(next.buy_by)}
+      <br><a href="#" onclick="show('alerts');return false">All opportunities →</a>` : `<a href="#" onclick="show('market');return false">Market details →</a>`;
+    $("#hero").hidden = false;
+  } catch {}
+}
+async function loadTicker() {
+  try {
+    const [m, wl] = await Promise.all([api("/market?top=6").catch(() => null), api("/watchlist").catch(() => [])]);
+    const items = [];
+    if (m && m.index) items.push({s: m.index_name, p: m.index.ltp, c: m.index.pct_change});
+    const inMk = Object.fromEntries(((m && m.watchlist) || []).map(r => [r.symbol, r]));
+    wl.forEach(w => { const r = inMk[w.symbol]; items.push({s: w.symbol, p: r ? r.ltp : w.last_close, c: r ? r.pct_change : w.chg_1d_pct}); });
+    if (m) [...(m.gainers || []), ...(m.losers || [])].forEach(r => { if (!items.some(x => x.s === r.symbol)) items.push({s: r.symbol, p: r.ltp, c: r.pct_change}); });
+    if (!items.length) return;
+    const one = items.map(x => `<span class="it"><b>${esc(x.s)}</b>${x.p != null ? fmt(x.p) : "—"} <span class="${cls(x.c)}">${arrow(x.c)}%</span></span>`).join('<span class="sep">│</span>');
+    $("#tickTrack").innerHTML = one + '<span class="sep">│</span>' + one + '<span class="sep">│</span>';  // doubled for a seamless loop
+    $("#tickTrack").style.animationDuration = Math.max(30, items.length * 4) + "s";
+    $("#ticker").hidden = false;
+  } catch {}
+}
 
 async function loadAlerts() {
   const q = new URLSearchParams({watch_only: $("#alWatch").checked, nifty500_only: $("#alN500").checked,
@@ -324,13 +446,15 @@ async function loadAlerts() {
     groups.forEach(g => table($(`#alList table[data-g="${CSS.escape(g)}"]`), [
       {h: "Buy by", f: a => `<b>${esc(new Date(a.buy_by).toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short"}))}</b>`},
       {h: "Stock", f: a => `<b>${esc(a.symbol)}</b>`},
-      {h: "Type", f: a => `<span class="pill">${esc(a.type_label)}</span>`},
+      {h: "Type", f: a => `<span class="pill t-${esc(a.type)}">${esc(a.type_label)}</span>`},
+      {h: "When", f: a => a.days_left < 0 ? `<span class="chip">passed</span>` : a.days_left <= 1
+        ? `<span class="chip hot">${a.days_left ? "tomorrow" : "today"}</span>` : `<span class="chip ${a.days_left <= 7 ? "soon" : ""}">in ${a.days_left} days</span>`},
       {h: "What you get", f: a => `<span style="white-space:normal">${esc(a.what_you_get)}</span>`},
       {h: "", f: a => a.tags.map(x => `<span class="pill" style="margin-right:4px">${esc(x)}</span>`).join("")},
       {h: "", f: a => `<button class="pill" type="button">Explain</button> ${nseLink(a.symbol)}`},
     ], items.filter(a => a.group === g), a => explainEvent({id: a.id, symbol: a.symbol, purpose: a.purpose, event_type: a.type})));
     const tab = document.querySelector('#tabs button[data-t="alerts"]');
-    if (tab) tab.textContent = sm.urgent ? `Alerts (${sm.urgent})` : "Alerts";
+    setAlertCount(sm.urgent);
   } catch (e) { fail($("#alList"), e); }
 }
 loaders.alerts = loadAlerts;
@@ -679,8 +803,8 @@ async function jvInit(h) {
   try { start = localStorage.getItem("tab") || start; } catch {}
   show(sections.some(s => s.id === start) ? start : "overview");
   jvInit();
-  api("/alerts").then(r => { const t = document.querySelector('#tabs button[data-t="alerts"]');
-    if (t && r.summary.urgent) t.textContent = `Alerts (${r.summary.urgent})`; }).catch(() => {});
+  api("/alerts").then(r => setAlertCount(r.summary.urgent)).catch(() => {});
+  loadTicker();
 })();
 </script>
 </body>

@@ -143,3 +143,26 @@ def test_hosted_requirements_cover_api_imports():
     reqs = (ROOT / "requirements.txt").read_text().lower()
     for pkg in ("fastapi", "pydantic", "pandas", "numpy", "requests", "python-multipart"):
         assert pkg in reqs, f"{pkg} missing from requirements.txt (needed by the hosted API)"
+
+
+def test_parallel_requests_do_not_break_the_shared_connection(settings):
+    """The dashboard fires ~12 requests at once (ticker, hero, sparklines); none may fail."""
+    import asyncio
+
+    import httpx2 as httpx
+
+    import scripts.demo_data as demo
+    import terminal.api as api
+
+    demo.main(days=120, db_path=settings.db_path)
+    api = importlib.reload(api)
+
+    async def run():
+        transport = httpx.ASGITransport(app=api.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+            paths = ["/watchlist", "/market", "/alerts", "/health"] + [f"/prices/DEMO{x}?days=30" for x in "ABCDE"] * 4
+            return await asyncio.gather(*[c.get(p) for p in paths])
+
+    for _ in range(3):  # several event loops, like a serverless runtime may use
+        rs = asyncio.run(run())
+        assert all(r.status_code == 200 for r in rs), [r.status_code for r in rs]

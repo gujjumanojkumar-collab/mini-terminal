@@ -4,8 +4,10 @@ no orders, no kill-switch changes, no scraping jobs - only reads and backtests.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
+import threading
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException
@@ -21,6 +23,19 @@ from .strategy.rules import STRATEGIES
 app = FastAPI(title="Mini Terminal (NSE/BSE)", version="0.2.0")
 _settings = get_settings()
 _conn = db.connect(_settings.db_path)
+_db_lock = threading.Lock()  # a thread lock works across event loops (unlike asyncio.Lock)
+
+
+@app.middleware("http")
+async def one_request_at_a_time(request, call_next):
+    """All requests share one SQLite connection, which must not be used by two threads at once
+    (parallel page loads otherwise fail with 'bad parameter or other API misuse'). Requests take
+    milliseconds, so serialising them is invisible to a personal dashboard."""
+    await asyncio.to_thread(_db_lock.acquire)  # wait without blocking the event loop
+    try:
+        return await call_next(request)
+    finally:
+        _db_lock.release()
 
 
 def writable() -> None:
@@ -102,6 +117,12 @@ def sources():
 
 
 # ------------------------------------------------------------------ watchlist & prices
+def _chg_1m(symbol: str, raw_close: pd.Series):
+    """1-month change: from raw NSE closes if we have 22+ days, else from the adjusted (yfinance) history."""
+    c = raw_close if len(raw_close) > 22 else db.get_bars(_conn, symbol, adjusted=True)["close"]
+    return _clean(round(100 * (c.iloc[-1] / c.iloc[-22] - 1), 2)) if len(c) > 22 else None
+
+
 @app.get("/watchlist")
 def get_watchlist():
     out = []
@@ -112,7 +133,7 @@ def get_watchlist():
         out.append({**w,
                     "last_close": _clean(float(c.iloc[-1])) if len(c) else None,
                     "chg_1d_pct": _clean(round(100 * (c.iloc[-1] / c.iloc[-2] - 1), 2)) if len(c) > 1 else None,
-                    "chg_1m_pct": _clean(round(100 * (c.iloc[-1] / c.iloc[-22] - 1), 2)) if len(c) > 22 else None,
+                    "chg_1m_pct": _chg_1m(w["symbol"], c),
                     "deliv_pct": _clean(float(d["deliv_pct"].iloc[-1])) if len(d) else None,
                     "deliv_pct_20d": _clean(round(float(d["deliv_pct"].iloc[:-1].mean()), 1)) if len(d) > 1 else None})
     return out
