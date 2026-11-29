@@ -135,3 +135,11 @@ def test_kite_personal_tier_uses_free_prices(settings):
     assert b.ltp("DEMOX") == 104.2
     with pytest.raises(RiskError, match="No free price"):
         b.ltp("NOPE")
+
+
+def test_hosted_requirements_cover_api_imports():
+    """Vercel installs only requirements.txt. FastAPI's File/Form routes need python-multipart at import time:
+    without it the whole serverless function crashes (FUNCTION_INVOCATION_FAILED)."""
+    reqs = (ROOT / "requirements.txt").read_text().lower()
+    for pkg in ("fastapi", "pydantic", "pandas", "numpy", "requests", "python-multipart"):
+        assert pkg in reqs, f"{pkg} missing from requirements.txt (needed by the hosted API)"

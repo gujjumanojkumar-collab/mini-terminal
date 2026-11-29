@@ -5,3 +5,4 @@ pydantic>=2.6
 pandas>=2.2
 numpy>=1.26
 requests>=2.31
+python-multipart>=0.0.9   # FastAPI form/file uploads (voice endpoint); import fails without it
