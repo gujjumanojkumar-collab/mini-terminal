@@ -211,6 +211,16 @@ def market(index: str = "NIFTY 500", top: int = 10):
     return market_overview(_conn, index, min(max(top, 1), 50))
 
 
+@app.get("/alerts")
+def alerts(watch_only: bool = False, nifty500_only: bool = False, min_yield: float = 0.0, days_ahead: int = 45,
+           include_passed: bool = False):
+    """Retail opportunities: dividends, bonus, splits, rights, buybacks - by last day to buy. No AI, no tokens."""
+    from . import alert_rules
+
+    items = alert_rules.build(_conn, min(max(days_ahead, 1), 120), watch_only, nifty500_only, min_yield, include_passed)
+    return {"summary": alert_rules.summary(items), "items": items}
+
+
 @app.get("/macro")
 def macro():
     return db.rows(_conn, """SELECT m.* FROM macro m JOIN (SELECT indicator, MAX(as_of) a FROM macro GROUP BY indicator) x

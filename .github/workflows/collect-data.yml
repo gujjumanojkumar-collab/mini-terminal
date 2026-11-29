@@ -45,6 +45,8 @@ jobs:
       - name: Collect and publish
         env:
           TZ: Asia/Kolkata
+          USE_LLM: "0"          # no AI model calls: zero token cost
+          JARVIS_LLM: none
         run: python scripts/collect.py --stage cloud --pull --publish
 
       - name: Keep the report

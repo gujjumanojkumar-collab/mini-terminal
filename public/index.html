@@ -15,6 +15,7 @@
   color-scheme: dark;
 }
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
 a{color:var(--accent)}
 header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;padding:14px 16px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
@@ -90,9 +91,9 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
   <span id="dataset" class="badge">loading…</span>
   <span class="badge" id="modeBadge">paper mode</span>
   <div class="jv-controls">
-    <label class="switch" title="Listen for 'Hey Jarvis' (mic stays on while enabled)"><input type="checkbox" id="jvHands"> Hands-free</label>
+    <label class="switch" id="jvHandsWrap" hidden title="Listen for 'Hey Jarvis' (mic stays on while enabled)"><input type="checkbox" id="jvHands"> Hands-free</label>
     <span class="mic-live" id="jvLive" hidden>● mic on</span>
-    <button id="jvBtn" type="button" aria-label="Talk to Jarvis (hold to talk, or tap to start and stop)">🎙 Talk to Jarvis</button>
+    <button id="jvBtn" type="button" aria-label="Ask Jarvis">💬 Ask Jarvis</button>
   </div>
 </header>
 <nav role="tablist" id="tabs"></nav>
@@ -107,6 +108,25 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
     <div class="grid" style="margin-top:16px">
       <div class="card"><h2>Next 14 days · watchlist</h2><div class="tbl"><table id="next"></table></div></div>
       <div class="card"><h2>Latest filings</h2><div id="latestFilings"></div></div>
+    </div>
+  </section>
+
+  <section id="alerts" data-title="Alerts" hidden>
+    <div class="card">
+      <h2>Opportunities you can act on</h2>
+      <p class="note" style="margin-top:0">Dividends, bonus issues, splits, rights issues and buybacks, sorted by the <b>last day to buy and still qualify</b>
+        (you must hold the shares at the close of the trading day before the ex-date). Tap any row for a plain-English explanation.</p>
+      <div class="kpis" id="alKpis"></div>
+      <form class="row" id="alForm" onsubmit="return false">
+        <label>Type<select id="alType"><option value="">All</option><option>DIVIDEND</option><option>BONUS</option><option>SPLIT</option><option>RIGHTS</option><option>BUYBACK</option></select></label>
+        <label>Min dividend yield %<input id="alYield" type="number" min="0" max="20" step="0.5" value="0"></label>
+        <label class="switch"><input type="checkbox" id="alN500"> NIFTY 500 stocks only</label>
+        <label class="switch"><input type="checkbox" id="alWatch"> My watchlist only</label>
+        <label class="switch"><input type="checkbox" id="alPassed"> Show passed deadlines</label>
+      </form>
+      <div id="alList"></div>
+      <p class="note">Updated with each data collection (weekdays 9:07, 13:37, 18:47, 21:13 IST). Prices are the latest close; check the
+        official notice (NSE link) before acting. Not investment advice.</p>
     </div>
   </section>
 
@@ -177,14 +197,14 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
 </main>
 <aside id="jv" hidden aria-live="polite">
   <div class="top"><b>JARVIS</b><span class="muted" id="jvEngine"></span>
-    <span><button class="x" id="jvSpeak" aria-label="Read aloud" title="Read aloud">🔊</button><button class="x" id="jvClose" aria-label="Close">×</button></span></div>
+    <span><button class="x" id="jvSpeak" hidden aria-label="Read aloud" title="Read aloud">🔊</button><button class="x" id="jvClose" aria-label="Close">×</button></span></div>
   <div class="you" id="jvYou"></div>
-  <div class="say" id="jvSay">Hold the button and ask: "give me my morning briefing".</div>
+  <div class="say" id="jvSay">Type a question, e.g. "any opportunities?", "explain the TECHM bonus" or "give me my morning briefing".</div>
   <div id="jvPend"></div>
   <div id="jvDetail"></div>
   <form id="jvForm"><input id="jvText" placeholder="…or type a command" autocomplete="off" maxlength="500"><button class="primary">Ask</button></form>
 </aside>
-<footer>Personal research tool · not investment advice · demo data is made up and uses fake symbols (DEMOA…)</footer>
+<footer id="foot">Personal research tool · not investment advice</footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -287,6 +307,34 @@ loaders.overview = async () => {
       ${r.red_flags.length ? `<span class="flag">⚠ ${esc(r.red_flags.map(x => x.flag).join(", "))}</span>` : ""}</p>`).join("") : `<p class="muted">No filings yet.</p>`;
   } catch (e) { fail($("#latestFilings"), e); }
 };
+
+async function loadAlerts() {
+  const q = new URLSearchParams({watch_only: $("#alWatch").checked, nifty500_only: $("#alN500").checked,
+    min_yield: $("#alYield").value || 0, include_passed: $("#alPassed").checked});
+  try {
+    const r = await api("/alerts?" + q);
+    const t = $("#alType").value;
+    const items = r.items.filter(a => !t || a.type === t);
+    const sm = r.summary;
+    $("#alKpis").innerHTML = [["Act today / tomorrow", sm.urgent], ["This week", sm.this_week], ["Open in total", sm.total]]
+      .map(([k, v]) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`).join("");
+    if (!items.length) { $("#alList").innerHTML = `<p class="muted">Nothing open with these filters. NSE usually announces these 1–3 weeks ahead; new ones arrive with each collection.</p>`; return; }
+    const groups = [...new Set(items.map(a => a.group))];
+    $("#alList").innerHTML = groups.map(g => `<h2 style="margin:16px 0 6px">${esc(g)}</h2><div class="tbl"><table data-g="${esc(g)}"></table></div>`).join("");
+    groups.forEach(g => table($(`#alList table[data-g="${CSS.escape(g)}"]`), [
+      {h: "Buy by", f: a => `<b>${esc(new Date(a.buy_by).toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short"}))}</b>`},
+      {h: "Stock", f: a => `<b>${esc(a.symbol)}</b>`},
+      {h: "Type", f: a => `<span class="pill">${esc(a.type_label)}</span>`},
+      {h: "What you get", f: a => `<span style="white-space:normal">${esc(a.what_you_get)}</span>`},
+      {h: "", f: a => a.tags.map(x => `<span class="pill" style="margin-right:4px">${esc(x)}</span>`).join("")},
+      {h: "", f: a => `<button class="pill" type="button">Explain</button> ${nseLink(a.symbol)}`},
+    ], items.filter(a => a.group === g), a => explainEvent({id: a.id, symbol: a.symbol, purpose: a.purpose, event_type: a.type})));
+    const tab = document.querySelector('#tabs button[data-t="alerts"]');
+    if (tab) tab.textContent = sm.urgent ? `Alerts (${sm.urgent})` : "Alerts";
+  } catch (e) { fail($("#alList"), e); }
+}
+loaders.alerts = loadAlerts;
+["alType", "alYield", "alN500", "alWatch", "alPassed"].forEach(id => $("#" + id).addEventListener("change", loadAlerts));
 
 loaders.market = async () => {
   try {
@@ -431,6 +479,7 @@ function jvOpen() { $("#jv").hidden = false; }
 function jvSay(text, wavBlob) {
   jvOpen();
   $("#jvSay").textContent = text;
+  if (!JV.status.enabled) return;  // typing-only Jarvis: show, don't speak
   if (wavBlob) { const a = new Audio(URL.createObjectURL(wavBlob)); a.play().catch(() => browserSpeak(text)); return; }
   browserSpeak(text);
 }
@@ -539,9 +588,11 @@ function jvStop() { if (!JV.recording) return; try { JV.rec.stop(); } catch {} j
 
 // press-and-hold OR tap-to-toggle
 let jvDown = 0;
-$("#jvBtn").addEventListener("pointerdown", e => { e.preventDefault(); jvDown = Date.now(); if (JV.recording) jvStop(); else jvStart(); });
-$("#jvBtn").addEventListener("pointerup", () => { if (JV.recording && Date.now() - jvDown > 400) jvStop(); });
-$("#jvBtn").addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); JV.recording ? jvStop() : jvStart(); } });
+function jvTyping() { jvOpen(); setTimeout(() => $("#jvText").focus(), 0); }
+$("#jvBtn").addEventListener("pointerdown", e => { if (!JV.status.enabled) return; e.preventDefault(); jvDown = Date.now(); if (JV.recording) jvStop(); else jvStart(); });
+$("#jvBtn").addEventListener("pointerup", () => { if (JV.status.enabled && JV.recording && Date.now() - jvDown > 400) jvStop(); });
+$("#jvBtn").addEventListener("click", () => { if (!JV.status.enabled) jvTyping(); });
+$("#jvBtn").addEventListener("keydown", e => { if (JV.status.enabled && (e.key === " " || e.key === "Enter")) { e.preventDefault(); JV.recording ? jvStop() : jvStart(); } });
 $("#jvClose").onclick = () => { $("#jv").hidden = true; speechSynthesis?.cancel(); };
 $("#jvSpeak").onclick = () => browserSpeak($("#jvSay").textContent);
 // explain a calendar row in the Jarvis panel (shown, not spoken: tap 🔊 to hear it)
@@ -595,10 +646,16 @@ $("#jvHands").onchange = async e => { try { e.target.checked ? await jvHandsOn()
 
 async function jvInit(h) {
   try { JV.status = await api("/voice/status"); } catch {}
+  if (JV.status.enabled) {  // voice switched on (VOICE_ENABLED=1): show the voice controls again
+    $("#jvBtn").textContent = "🎙 Talk to Jarvis"; $("#jvHandsWrap").hidden = false; $("#jvSpeak").hidden = false;
+  }
   if (JV.status.websocket) await jvConnect();
-  const ears = JV.status.stt ? "faster-whisper" : (SR ? "browser speech" : "typing only");
-  const voice = JV.status.tts ? "Kokoro" : "browser voice";
-  $("#jvEngine").textContent = `${ears} · ${voice}${JV.status.llm === "ollama" ? " · local LLM" : ""}`;
+  if (!JV.status.enabled) $("#jvEngine").textContent = "typing · no AI tokens used";
+  else {
+    const ears = JV.status.stt ? "faster-whisper" : (SR ? "browser speech" : "typing only");
+    const voice = JV.status.tts ? "Kokoro" : "browser voice";
+    $("#jvEngine").textContent = `${ears} · ${voice}${JV.status.llm === "ollama" ? " · local LLM" : ""}`;
+  }
   try { const p = await api("/agent/pending?session_id=" + JV.session); if (p) { jvOpen(); jvPending(p); $("#jvSay").textContent = p.readback; } } catch {}
 }
 
@@ -607,6 +664,8 @@ async function jvInit(h) {
     const h = await api("/health");
     $("#modeBadge").textContent = h.readonly ? "read-only · paper mode" : `${h.mode.toLowerCase()} mode`;
     const b = $("#dataset");
+    $("#foot").textContent = "Personal research tool · not investment advice · " + (h.dataset === "demo"
+      ? "demo data is made up and uses fake symbols (DEMOA…)" : "data: NSE/BSE public files, Yahoo Finance; check official notices before acting");
     if (h.dataset === "demo") { b.textContent = "DEMO DATA (made up)"; b.classList.add("demo"); }
     else if (h.dataset === "live" && h.collected_at) {
       const t = new Date(h.collected_at);
@@ -620,6 +679,8 @@ async function jvInit(h) {
   try { start = localStorage.getItem("tab") || start; } catch {}
   show(sections.some(s => s.id === start) ? start : "overview");
   jvInit();
+  api("/alerts").then(r => { const t = document.querySelector('#tabs button[data-t="alerts"]');
+    if (t && r.summary.urgent) t.textContent = `Alerts (${r.summary.urgent})`; }).catch(() => {});
 })();
 </script>
 </body>

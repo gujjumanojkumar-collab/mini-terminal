@@ -74,6 +74,7 @@ def load_eod(settings=None, conn=None, days: int = 5, symbols: set[str] | None =
     while d <= date.today() and not br.open:
         try:
             df = reg.call("eod_prices", "eod", d)
+            _store_latest_close(conn, df)  # every listed stock, for dividend yields on any company
             if keep:
                 df = df[df["symbol"].isin(keep)]
             n += db.upsert_bars(conn, df, "price_bars")
@@ -85,6 +86,15 @@ def load_eod(settings=None, conn=None, days: int = 5, symbols: set[str] | None =
             br.fail(e)
         d += timedelta(days=1)
     return n
+
+
+def _store_latest_close(conn, df) -> None:
+    if df is None or df.empty:
+        return
+    recs = [(r.symbol, str(r.date)[:10], float(r.close)) for r in df.itertuples(index=False) if r.close == r.close]
+    with db.tx(conn):  # only move forward in time
+        conn.executemany("INSERT INTO latest_close VALUES (?,?,?) ON CONFLICT(symbol) DO UPDATE SET date=excluded.date, "
+                         "close=excluded.close WHERE excluded.date >= latest_close.date", recs)
 
 
 def load_adjusted(settings=None, conn=None, years: int = 5) -> dict:

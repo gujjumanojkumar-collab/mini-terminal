@@ -17,6 +17,7 @@ IntentKind = Literal[
     "dividends",       # "upcoming dividends"
     "market",          # "how's the market?" / "top gainers today"
     "explain_action",  # "explain the TECHM bonus" / "what does the Tech Mahindra split mean?"
+    "alerts",          # "any alerts?" / "what can I participate in?" / "upcoming bonus or splits"
     "prepare_order",   # "prepare a GTT buy order for ITC at 452"
     "confirm",         # "confirm 4 7 2 1"
     "cancel",          # "cancel" / "cancel the order"

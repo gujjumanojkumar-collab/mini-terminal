@@ -140,13 +140,24 @@ class SymbolResolver:
         return None
 
     def find_in(self, text: str) -> str | None:
-        """Look for a known watchlist symbol/name anywhere in the sentence."""
-        t = _norm(text)
+        """Find a known symbol/name in the sentence, matching WHOLE words only (1-4 adjacent words joined),
+        so 'opportunities' can never match a symbol hidden inside it. Longest match wins."""
+        words = re.findall(r"[A-Za-z0-9&]+", re.sub(r"'s\b", "", text))
         best = None
-        for key, sym in self.by_norm.items():
-            if len(key) >= 3 and key in t and (best is None or len(key) > len(best[0])):
-                best = (key, sym)
+        for n in (4, 3, 2, 1):
+            for i in range(len(words) - n + 1):
+                key = _norm("".join(words[i:i + n]))
+                if len(key) >= 2 and key in self.by_norm and key not in STOPWORDS:
+                    if best is None or len(key) > len(best[0]):
+                        best = (key, self.by_norm[key])
         return best[1] if best else None
+
+
+# common English words that are also NSE symbols; never treat them as a stock unless asked explicitly
+STOPWORDS = {"ANY", "ALL", "ARE", "THE", "FOR", "AND", "ITS", "ONE", "TODAY", "MY", "ME", "IS", "IT", "ON", "OF", "TO",
+             "IN", "AT", "BY", "NEW", "GOOD", "BEST", "BUY", "SELL", "SHOW", "TELL", "CHECK", "HELP", "OK", "YES", "NO",
+             "DEALS", "DEAL", "BULK", "BLOCK", "STOCK", "STOCKS", "SHARE", "SHARES", "MARKET", "BONUS", "SPLIT", "RIGHTS",
+             "WEEK", "NEXT", "LATEST", "INFO", "ALERT", "ALERTS"}
 
 
 ORDER_RE = re.compile(
@@ -189,6 +200,9 @@ def parse(text: str, resolver: SymbolResolver) -> Intent:
                      r"jarvis|hey|please|can|you|what's|whats)\b|'s|[?.,!]", " ", t, flags=re.I)
         who = re.sub(r"\s+", " ", who).strip()
         return Intent(kind="explain_action", symbol=resolver.resolve(who) if who else resolver.find_in(t), event_type=et, raw=raw)
+    if re.search(r"\b(alerts?|opportunit\w*|participate|what can i (?:buy|get)|corporate actions?|deadlines?)\b", low) \
+            or re.search(r"\b(upcoming|any)\b.*\b(bonus|splits?|rights|buy ?backs?)\b", low):
+        return Intent(kind="alerts", symbol=resolver.find_in(t), raw=raw)
     if re.search(r"\b(how(?:'s| is| did) the market|market (?:today|update|breadth)|nifty|top (?:gainers|losers)|gainers|losers)\b", low):
         return Intent(kind="market", raw=raw)
     if re.search(r"\b(bulk|block)\s+deals?\b", low):

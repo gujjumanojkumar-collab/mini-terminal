@@ -133,7 +133,8 @@ def prepare(conn, settings, intent: Intent, session_id: str) -> AgentReply:
                 f"{'when the price reaches' if otype == 'GTT' else 'limit'} {tools.fmt_inr(price, 2)}. "
                 f"Stop-loss {tools.fmt_inr(stop, 2)} ({stop_pct:.1f} percent, {stop_src}).{rr} "
                 f"Risk {tools.fmt_inr(risk)}, {100 * risk / settings.capital:.1f} percent of capital. "
-                f"To place it, say confirm {_spell(code)}, or tap Confirm, within {settings.confirm_ttl_sec // 60} minutes.")
+                + (f"To place it, say confirm {_spell(code)}" if settings.voice_enabled else f"To place it, type confirm {code}")
+                + f", or tap Confirm, within {settings.confirm_ttl_sec // 60} minutes.")
     row = dict(id=secrets.token_hex(8), session_id=session_id, created_at=_now().isoformat(),
                expires_at=(_now() + timedelta(seconds=settings.confirm_ttl_sec)).isoformat(), code=code, status="PENDING",
                mode=mode, symbol=sym, side="BUY", order_type=otype, qty=qty, price=price, stop=stop, target=target,
@@ -157,7 +158,8 @@ def confirm(conn, settings, session_id: str, code: str | None, channel: str, pen
                           else f"That order is already {state}. Nothing was placed.")
     if not code:
         return AgentReply(agent=NAME, ok=False, title="Code needed", pending=_view(p),
-                          speech=f"For safety, say confirm followed by the code: {_spell(p['code'])}.")
+                          speech=f"For safety, {'say' if settings.voice_enabled else 'type'} confirm followed by the code: "
+                                 f"{_spell(p['code']) if settings.voice_enabled else p['code']}.")
     if code != p["code"]:
         attempts = p["attempts"] + 1
         with db.tx(conn):

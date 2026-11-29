@@ -21,7 +21,7 @@ from .schemas import AgentReply, Intent
 
 log = logging.getLogger("agents.jarvis")
 
-HELP = ("Try: give me my morning briefing. Check Coal India's board meeting and delivery. "
+HELP = ("Try: any opportunities? Explain the TECHM bonus. Give me my morning briefing. Check Coal India's board meeting and delivery. "
         "Any bulk deals in my watchlist today? Or: prepare a GTT buy order for ITC at 452, stop 438.")
 
 
@@ -86,6 +86,8 @@ class Jarvis:
             return briefing.dividends(self.conn, intent)
         if k == "market":
             return briefing.market(self.conn)
+        if k == "alerts":
+            return briefing.opportunities(self.conn, intent)
         if k == "explain_action":
             from .explain import explain
 

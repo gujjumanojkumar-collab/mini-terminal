@@ -68,6 +68,24 @@ def morning_briefing(conn) -> AgentReply:
                       tables=[t for t in tables if t.rows], citations=[c for c in map(_cite, fils) if c])
 
 
+def opportunities(conn, intent: Intent) -> AgentReply:
+    from terminal import alert_rules
+
+    items = alert_rules.build(conn, watch_only="watchlist" in (intent.raw or "").lower())
+    if intent.symbol:
+        items = [a for a in items if a["symbol"] == intent.symbol]
+    if not items:
+        return AgentReply(agent=NAME, title="Opportunities", speech="No open dividend, bonus, split, rights or buyback "
+                          "deadlines right now. New announcements are collected three times a day.")
+    top = items[:3]
+    parts = [f"{a['symbol']} {a['type_label'].lower()}, buy by {_spoken_date(a['buy_by'])}" for a in top]
+    more = f", plus {len(items) - 3} more on the Alerts tab" if len(items) > 3 else ""
+    return AgentReply(agent=NAME, title="Opportunities you can act on",
+                      speech=f"{len(items)} open: " + "; ".join(parts) + more + ".",
+                      tables=[Table(title="Open deadlines", columns=["Buy by", "Stock", "Type", "What you get"],
+                                    rows=[[a["buy_by"], a["symbol"], a["type_label"], a["what_you_get"]] for a in items[:10]])])
+
+
 def market_line(conn, index_name: str = "NIFTY 500") -> str | None:
     try:
         from terminal.api import market_overview

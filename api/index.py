@@ -30,6 +30,9 @@ os.environ.setdefault("KILL_FILE", str(TMP / "KILL_SWITCH"))
 os.environ.setdefault("MACRO_CSV", str(TMP / "macro_manual.csv"))
 os.environ.setdefault("PUBLIC_READONLY", "1")
 os.environ["TRADING_MODE"] = "PAPER"
+os.environ["USE_LLM"] = "0"           # hosted site never calls an AI model: zero token cost
+os.environ["JARVIS_LLM"] = "none"
+os.environ["VOICE_ENABLED"] = "0"
 sys.path.insert(0, str(ROOT))
 log = logging.getLogger("vercel")
 

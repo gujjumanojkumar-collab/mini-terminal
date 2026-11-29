@@ -41,9 +41,9 @@ MAX_UPLOAD = 5 * 1024 * 1024  # ~5 min of opus; protects the server
 
 
 def status(settings) -> dict:
-    hosted = settings.public_readonly
-    return {"stt": (not hosted) and stt.available(), "tts": (not hosted) and tts.available(),
-            "wake": (not hosted) and wakeword.available(), "websocket": not hosted,
+    off = settings.public_readonly or not settings.voice_enabled
+    return {"enabled": bool(settings.voice_enabled), "stt": (not off) and stt.available(), "tts": (not off) and tts.available(),
+            "wake": (not off) and wakeword.available(), "websocket": not off,
             "stt_model": settings.stt_model, "tts_voice": settings.tts_voice, "llm": settings.jarvis_llm}
 
 
@@ -58,6 +58,8 @@ def build(ctx: Callable[[], tuple]) -> APIRouter:
     @r.post("/ask")
     async def ask(audio: UploadFile = File(...), session_id: str = Form("default"), tts_on: bool = Form(True, alias="tts")):
         s, conn = ctx()
+        if not s.voice_enabled:
+            raise HTTPException(403, "Voice is switched off (typing-only Jarvis). Set VOICE_ENABLED=1 to turn it on.")
         if not status(s)["stt"]:
             raise HTTPException(501, "Local speech-to-text not installed here; use the browser microphone mode.")
         data = await audio.read()
@@ -76,7 +78,7 @@ def build(ctx: Callable[[], tuple]) -> APIRouter:
         await sock.accept()
         st = status(s)
         if not st["websocket"]:
-            await sock.send_json({"type": "error", "message": "Voice socket not available on the hosted site"})
+            await sock.send_json({"type": "error", "message": "Voice is off (typing-only Jarvis) or not available on the hosted site"})
             await sock.close()
             return
         session_id, speak, hands = "default", True, None

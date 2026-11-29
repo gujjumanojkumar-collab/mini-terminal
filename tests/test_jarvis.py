@@ -63,7 +63,7 @@ def prep(settings, conn, text=None, session="s1"):
 def test_voice_prepare_never_executes(settings, demo):
     rep = prep(settings, demo)
     assert rep.pending and rep.pending.qty > 0
-    assert "confirm" in rep.speech and " ".join(rep.pending.code) in rep.speech
+    assert f"type confirm {rep.pending.code}" in rep.speech  # typing-only Jarvis
     assert db.rows(demo, "SELECT COUNT(*) n FROM trade_log")[0]["n"] == 0  # nothing placed yet
     assert db.rows(demo, "SELECT COUNT(*) n FROM gtt_entries")[0]["n"] == 0
 
@@ -184,6 +184,7 @@ def _wav():
 def client(settings, demo, monkeypatch):
     from voice import stt, tts, wakeword
 
+    monkeypatch.setenv("VOICE_ENABLED", "1")  # these tests exercise the (currently switched-off) voice pipeline
     monkeypatch.setattr(stt, "available", lambda: True)
     monkeypatch.setattr(tts, "available", lambda: True)
     monkeypatch.setattr(wakeword, "available", lambda: True)
@@ -253,3 +254,20 @@ def test_handsfree_wake_then_utterance_then_listening_again():
     kinds = [k for k, _ in events]
     assert kinds == ["wake", "utterance"] and hf.state == "LISTENING"
     assert len(events[1][1]) >= FRAME * 2 * 10
+
+
+def test_voice_is_off_by_default(settings, demo):
+    import terminal.api as api
+
+    api = importlib.reload(api)
+    c = TestClient(api.app)
+    assert c.get("/voice/status").json()["enabled"] is False
+    r = c.post("/voice/ask", files={"audio": ("a.webm", b"x", "audio/webm")})
+    assert r.status_code == 403
+    assert c.post("/agent/ask", json={"text": "give me my morning briefing"}).status_code == 200  # typing still works
+
+
+def test_spoken_style_code_when_voice_on(settings, demo):
+    settings.voice_enabled = True
+    rep = prep(settings, demo)
+    assert f"say confirm {' '.join(rep.pending.code)}" in rep.speech

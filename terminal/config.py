@@ -61,6 +61,8 @@ class Settings:
 
     # Jarvis (voice agent) - everything free / local
     jarvis_llm: str = field(default_factory=lambda: _env("JARVIS_LLM", "none").lower())  # none | ollama
+    # Jarvis is typing-only until voice is switched back on (VOICE_ENABLED=1); see docs/JARVIS.md
+    voice_enabled: bool = field(default_factory=lambda: _env("VOICE_ENABLED", "0") == "1")
     ollama_url: str = field(default_factory=lambda: _env("OLLAMA_URL", "http://localhost:11434/v1"))
     ollama_model: str = field(default_factory=lambda: _env("OLLAMA_MODEL", "qwen2.5:3b"))
     confirm_ttl_sec: int = field(default_factory=lambda: int(_env("CONFIRM_TTL_SEC", "120")))

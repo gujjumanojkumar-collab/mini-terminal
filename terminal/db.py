@@ -156,6 +156,12 @@ CREATE TABLE IF NOT EXISTS macro (
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
+CREATE TABLE IF NOT EXISTS latest_close (        -- last close of EVERY listed equity (for yields etc.)
+    symbol TEXT PRIMARY KEY,
+    date   TEXT NOT NULL,
+    close  REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS index_snapshot (      -- NSE Market Watch: every constituent of an index for a day
     index_name TEXT NOT NULL,
     trade_date TEXT NOT NULL,
