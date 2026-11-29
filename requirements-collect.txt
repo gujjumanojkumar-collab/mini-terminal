@@ -1,0 +1,7 @@
+# Data collector (scripts/collect.py), used by GitHub Actions and on your laptop.
+-r requirements.txt
+pdfplumber>=0.11
+yfinance>=0.2.54
+nsepython>=2.9        # browser-like TLS fingerprint fallback for NSE JSON (helps against Akamai blocks)
+jugaad-data>=0.27     # fallback for NSE archive downloads
+python-dotenv>=1.0

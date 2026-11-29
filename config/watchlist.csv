@@ -1,0 +1,9 @@
+symbol,exchange,name,bse_code,sector,alert_days
+COALINDIA,NSE,Coal India Ltd,533278,Mining,7
+NTPC,NSE,NTPC Ltd,532555,Power,5
+ITC,NSE,ITC Ltd,500875,FMCG,5
+SBIN,NSE,State Bank of India,500112,Banking,5
+HDFCBANK,NSE,HDFC Bank Ltd,500180,Banking,5
+RELIANCE,NSE,Reliance Industries Ltd,500325,Energy,5
+INFY,NSE,Infosys Ltd,500209,IT,5
+TCS,NSE,Tata Consultancy Services Ltd,532540,IT,5

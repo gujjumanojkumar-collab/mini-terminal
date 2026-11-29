@@ -40,6 +40,25 @@ def registry(s=None) -> Registry:
     return _registry(s.cache_dir, s.db_path, s.macro_csv)
 
 
+class Breaker:
+    """Stop hammering a source after `limit` consecutive hard failures (blocked IP, site down)."""
+
+    def __init__(self, name: str, limit: int = 2):
+        self.name, self.limit, self.fails = name, limit, 0
+
+    @property
+    def open(self) -> bool:
+        return self.fails >= self.limit
+
+    def ok(self) -> None:
+        self.fails = 0
+
+    def fail(self, err) -> None:
+        self.fails += 1
+        if self.open:
+            log.warning("%s: %d consecutive failures, skipping the rest of this run (%s)", self.name, self.fails, err)
+
+
 def _ctx(settings, conn):
     s = settings or get_settings()
     return s, (conn or db.connect(s.db_path)), registry(s)
@@ -50,17 +69,19 @@ def load_eod(settings=None, conn=None, days: int = 5, symbols: set[str] | None =
     """NSE sec_bhavdata_full (OHLCV + delivery %). Stores watchlist symbols only, unless STORE_ALL_EOD=1."""
     s, conn, reg = _ctx(settings, conn)
     keep = symbols if symbols is not None else (None if s.store_all_eod else (db.watch_symbols(conn) or None))
-    n, d = 0, date.today() - timedelta(days=days)
-    while d <= date.today():
+    n, d, br = 0, date.today() - timedelta(days=days), Breaker("NSE archives")
+    while d <= date.today() and not br.open:
         try:
             df = reg.call("eod_prices", "eod", d)
             if keep:
                 df = df[df["symbol"].isin(keep)]
             n += db.upsert_bars(conn, df, "price_bars")
+            br.ok()
         except NotAvailable as e:
             log.info("eod %s: %s", d, e)
         except AdapterError as e:
             log.warning("eod %s failed: %s", d, e)
+            br.fail(e)
         d += timedelta(days=1)
     return n
 
@@ -70,14 +91,20 @@ def load_adjusted(settings=None, conn=None, years: int = 5) -> dict:
     raw NSE bars locally for splits/bonuses found in the corporate-action table."""
     s, conn, reg = _ctx(settings, conn)
     start = date.today() - timedelta(days=365 * years)
-    out = {}
+    out, br = {}, Breaker("yfinance")
     for w in db.watchlist(conn):
         sym = w["symbol"]
+        if br.open:
+            out[sym] = _local_adjust(conn, sym)
+            continue
         try:
             df = reg.call("adjusted_prices", "adjusted_daily", sym, start, None, w["exchange"])
             out[sym] = db.upsert_bars(conn, df, "adj_bars")
+            br.ok()
         except (AdapterError, NotAvailable) as e:
             log.warning("adjusted %s via yfinance failed (%s); using local split/bonus adjustment", sym, e)
+            if isinstance(e, AdapterError) and not isinstance(e, NotAvailable):
+                br.fail(e)
             out[sym] = _local_adjust(conn, sym)
     return out
 
@@ -143,12 +170,16 @@ def refresh_xbrl(settings=None, conn=None, per_symbol: int = 6) -> int:
     """Exact financials from XBRL for each watchlist symbol (oldest first, so YoY can be computed)."""
     s, conn, reg = _ctx(settings, conn)
     known = {r["pdf_url"] for r in db.rows(conn, "SELECT pdf_url FROM filings")}
-    n = 0
+    n, br = 0, Breaker("NSE XBRL list")
     for sym in sorted(db.watch_symbols(conn)):
+        if br.open:
+            break
         try:
             listings = reg.call("financials", "list_results", sym)
+            br.ok()
         except (AdapterError, NotAvailable) as e:
             log.warning("XBRL list %s failed: %s", sym, e)
+            br.fail(e)
             continue
         listings = sorted(listings, key=lambda x: x.period_end or date.min)[-per_symbol:]
         for li in listings:

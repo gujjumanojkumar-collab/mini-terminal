@@ -76,7 +76,17 @@ class BacktestRequest(BaseModel):
 def health():
     meta = {r["key"]: r["value"] for r in db.rows(_conn, "SELECT key, value FROM meta")} if _has("meta") else {}
     return {"ok": True, "mode": _settings.mode, "readonly": _settings.public_readonly, "dataset": meta.get("dataset", "local"),
-            "generated_at": meta.get("generated_at")}
+            "generated_at": meta.get("generated_at"), "collected_at": meta.get("collected_at"),
+            "collector": meta.get("collector")}
+
+
+@app.get("/collect-report")
+def collect_report():
+    """What the last data collection run fetched, per source (written by scripts/collect.py)."""
+    if not _has("meta"):
+        return None
+    r = _conn.execute("SELECT value FROM meta WHERE key='collect_report'").fetchone()
+    return json.loads(r[0]) if r else None
 
 
 def _has(table: str) -> bool:

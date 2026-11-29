@@ -155,6 +155,8 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
         <p class="note">Orders are disabled on this hosted site. Run the terminal on your PC or an Indian VPS with a static IP (SEBI rule) to paper-trade or go live via Kite Personal (free: orders + GTT only).</p></div>
       <div class="card"><h2>Free data sources (adapter chains)</h2><div class="tbl"><table id="srcTbl"></table></div></div>
     </div>
+    <div class="card" style="margin-top:16px"><h2>Last data collection</h2><div id="collectMeta" class="note"></div><div class="tbl"><table id="collectTbl"></table></div>
+    </div>
   </section>
 </main>
 <aside id="jv" hidden aria-live="polite">
@@ -357,6 +359,15 @@ loaders.system = async () => {
       ["Paper days", `${s.paper_days}/${s.min_paper_days}`]].map(([k, v]) => `<div class="kpi"><small>${k}</small><b>${esc(v)}</b></div>`).join("");
   } catch (e) { fail($("#execKpis"), e); }
   try {
+    const rep = await api("/collect-report");
+    if (rep) {
+      $("#collectMeta").textContent = `${rep.collector} · ${rep.finished_at} UTC · symbols: ${rep.symbols.join(", ")}`;
+      table($("#collectTbl"), [{h: "Source", k: "source"}, {h: "Status", f: r => `<span class="${r.status === "ok" ? "up" : r.status === "partial" || r.status === "nothing new" ? "" : "down"}">${esc(r.status)}</span>`},
+        {h: "Result", f: r => esc(typeof r.result === "object" && r.result ? JSON.stringify(r.result) : r.result)}, {h: "Sec", num: 1, k: "seconds"},
+        {h: "Note", f: r => esc((r.error || (r.warnings || [])[0] || "").slice(0, 120))}], rep.steps);
+    } else $("#collectMeta").textContent = "No collection has run yet; showing demo data.";
+  } catch (e) { fail($("#collectTbl"), e); }
+  try {
     const src = await api("/sources");
     table($("#srcTbl"), [{h: "Capability", k: "capability"}, {h: "Chain (in order)", f: r => esc(r.chain.join(" → "))},
       {h: "Active (free)", f: r => esc(r.active.join(", ") || "—")}], src.chains);
@@ -544,8 +555,14 @@ async function jvInit(h) {
     const h = await api("/health");
     $("#modeBadge").textContent = h.readonly ? "read-only · paper mode" : `${h.mode.toLowerCase()} mode`;
     const b = $("#dataset");
-    b.textContent = h.dataset === "demo" ? "DEMO DATA (made up)" : `snapshot ${String(h.generated_at || "").slice(0, 16)}`;
-    if (h.dataset === "demo") b.classList.add("demo");
+    if (h.dataset === "demo") { b.textContent = "DEMO DATA (made up)"; b.classList.add("demo"); }
+    else if (h.dataset === "live" && h.collected_at) {
+      const t = new Date(h.collected_at);
+      const ist = t.toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+      const hrs = (Date.now() - t.getTime()) / 3.6e6;
+      b.textContent = `NSE data · ${ist} IST · ${h.collector || "collector"}`;
+      if (hrs > 30) b.classList.add("demo");  // stale: collector hasn't run for a day+
+    } else b.textContent = `snapshot ${String(h.generated_at || "").slice(0, 16)}`;
   } catch (e) { $("#dataset").textContent = "API error: " + e.message; }
   let start = "overview";
   try { start = localStorage.getItem("tab") || start; } catch {}
