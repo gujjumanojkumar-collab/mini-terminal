@@ -423,6 +423,22 @@ def load_index_closes(settings=None, conn=None, days: int | None = None) -> int:
     return n
 
 
+def refresh_ipos(settings=None, conn=None) -> int:
+    """IPOs open now / opening soon / listed in the last 3 weeks (merged by symbol; live status wins)."""
+    s, conn, reg = _ctx(settings, conn)
+    rows = reg.call("ipos", "ipos")
+    now = datetime.now().isoformat(timespec="seconds")
+    cols = ["symbol", "company", "board", "status", "open_date", "close_date", "price_low", "price_high", "issue_price",
+            "shares_offered", "subscribed_times", "listing_date"]
+    with db.tx(conn):
+        for r in rows:
+            vals = [r.get(c) for c in cols]
+            conn.execute(f"INSERT INTO ipos({','.join(cols)}, updated_at) VALUES ({','.join('?' * len(cols))}, ?) "
+                         f"ON CONFLICT(symbol) DO UPDATE SET " + ", ".join(f"{c}=COALESCE(excluded.{c}, {c})" for c in cols[1:])
+                         + ", updated_at=excluded.updated_at", (*vals, now))
+    return len(rows)
+
+
 def refresh_macro(settings=None, conn=None) -> int:
     s, conn, reg = _ctx(settings, conn)
     try:
@@ -504,6 +520,7 @@ JOBS = {
     "macro": lambda a: refresh_macro(),
     "market": lambda a: refresh_index_snapshot(),
     "sectors": lambda a: load_index_closes(days=a),
+    "ipos": lambda a: refresh_ipos(),
     "alerts": lambda a: daily_alerts(),
     "sources": lambda a: registry().describe(),
 }

@@ -200,3 +200,58 @@ def _ratio_words(f: float) -> str:
     if abs(f - 1.5) < 1e-9:
         return "two thirds"
     return f"1/{f:g} of"
+
+
+def explain_ipo(conn, symbol: str) -> AgentReply:
+    """Plain-English IPO explainer: dates, price band, how to apply, SME caveats, listing performance."""
+    r = db.rows(conn, "SELECT * FROM ipos WHERE symbol=?", (symbol,)) if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='ipos'").fetchone() else []
+    if not r:
+        return AgentReply(agent=NAME, ok=False, title=f"{symbol} IPO", speech=f"I have no IPO record for {symbol}.",
+                          citations=[Citation(label="NSE current and upcoming IPOs",
+                                              url="https://www.nseindia.com/market-data/all-upcoming-issues-ipo")])
+    r = r[0]
+    sme = r["board"] == "SME"
+    band = (f"₹{r['price_low']:g}" if r["price_low"] == r["price_high"] else f"₹{r['price_low']:g} to ₹{r['price_high']:g}") \
+        if r["price_low"] else "not announced"
+    rows: list[list] = [["Company", r["company"]], ["Board", "SME platform (NSE Emerge)" if sme else "Mainboard"],
+                        ["Price band", band], ["Opens", r["open_date"] or "—"], ["Closes (last day to apply)", r["close_date"] or "—"]]
+    speech = []
+    if r["listing_date"]:
+        px, _ = last_price(conn, symbol)
+        issue = r["issue_price"]
+        speech.append(f"{r['company']} listed on {date.fromisoformat(r['listing_date']).strftime('%A %d %B')} "
+                      f"at an issue price of ₹{issue:g}." if issue else f"{r['company']} has listed.")
+        if px and issue:
+            g = 100 * (px / issue - 1)
+            speech.append(f"Its latest close is {tools.fmt_inr(px, 2)}, {'up' if g >= 0 else 'down'} {abs(g):.1f} percent "
+                          f"from the issue price.")
+        rows += [["Listed on", r["listing_date"]], ["Issue price", f"₹{issue:g}" if issue else "—"],
+                 ["Latest close", tools.fmt_inr(px, 2) if px else "—"]]
+        speech.append("You can now buy or sell it like any other share on the exchange.")
+    else:
+        close = date.fromisoformat(r["close_date"]) if r["close_date"] else None
+        opens = date.fromisoformat(r["open_date"]) if r["open_date"] else None
+        speech.append(f"{r['company']} is raising money through an IPO at a price band of {band}"
+                      + (f", open from {opens.strftime('%A %d %B')}" if opens else "")
+                      + (f" until {close.strftime('%A %d %B')}" if close else "") + ".")
+        speech.append("You apply through your broker app and approve a UPI mandate; the money is only blocked, "
+                      "and debited only if you get shares in the allotment.")
+        if r["subscribed_times"] is not None and (opens is None or opens <= date.today()):
+            speech.append(f"So far it is subscribed {r['subscribed_times']:.2f} times; when demand is high, retail "
+                          f"allotment is by lottery and many applicants get nothing.")
+        rows += [["Subscribed so far", f"{r['subscribed_times']:.2f}×" if r["subscribed_times"] is not None else "—"],
+                 ["How to apply", "Broker app → IPO section → bid at the cut-off price → approve the UPI mandate "
+                                  "before the cut-off time on the closing day"],
+                 ["Allotment & listing", "Allotment is usually finalised the next working day after closing, and the "
+                                         "shares list about three working days after closing (T+3)"]]
+    if sme:
+        rows.append(["SME caution", "SME IPOs have a large minimum application (often ₹1–2 lakh or more), lower "
+                                    "liquidity and lighter disclosure; prices can swing sharply after listing"])
+    rows.append(["Note", "Read the red herring prospectus (RHP) on NSE before applying. Not investment advice."])
+    return AgentReply(agent=NAME, title=f"{symbol} · IPO", speech=" ".join(speech[:4]),
+                      tables=[Table(title="What it means for you", columns=["", ""], rows=rows)],
+                      citations=[Citation(label="NSE current and upcoming IPOs (prospectus links)",
+                                          url="https://www.nseindia.com/market-data/all-upcoming-issues-ipo"),
+                                 Citation(label=f"NSE quote page for {symbol}",
+                                          url=f"https://www.nseindia.com/get-quotes/equity?symbol={quote(symbol)}")])

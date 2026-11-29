@@ -191,12 +191,12 @@ def parse(text: str, resolver: SymbolResolver) -> Intent:
 
     if re.search(r"\b(brief|briefing|morning|what'?s new|summary of (?:my )?watchlist)\b", low):
         return Intent(kind="briefing", raw=raw)
-    m = re.search(r"\b(bonus|split|sub-?division|dividend|buy ?back|rights(?: issue)?|board meeting)\b", low)
+    m = re.search(r"\b(bonus|split|sub-?division|dividend|buy ?back|rights(?: issue)?|board meeting|ipo)\b", low)
     if m and re.search(r"\b(explain|what (?:does|is|are)|what's|meaning|mean|tell me (?:about|more)|how does|details?|more about)\b", low):
         et = {"bonus": "BONUS", "split": "SPLIT", "dividend": "DIVIDEND", "buy back": "BUYBACK", "buyback": "BUYBACK",
-              "board meeting": "BOARD_MEETING"}.get(m.group(1), "RIGHTS" if m.group(1).startswith("rights") else "SPLIT")
+              "board meeting": "BOARD_MEETING", "ipo": "IPO"}.get(m.group(1), "RIGHTS" if m.group(1).startswith("rights") else "SPLIT")
         who = re.sub(r"\b(explain|what|does|is|are|the|mean|meaning|of|tell|me|about|more|how|details?|on|for|this|that|"
-                     r"bonus|split|sub-?division|dividend|buy ?back|rights|issue|board|meeting|share|shares|stock|announced|"
+                     r"bonus|split|sub-?division|dividend|buy ?back|rights|issue|board|meeting|share|shares|stock|announced|ipo|"
                      r"jarvis|hey|please|can|you|what's|whats)\b|'s|[?.,!]", " ", t, flags=re.I)
         who = re.sub(r"\s+", " ", who).strip()
         return Intent(kind="explain_action", symbol=resolver.resolve(who) if who else resolver.find_in(t), event_type=et, raw=raw)

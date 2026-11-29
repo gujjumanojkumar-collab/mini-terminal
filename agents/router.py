@@ -67,6 +67,13 @@ def build(ctx: Callable[[], tuple]) -> APIRouter:
         s, conn = ctx()
         return explain(conn, event_id=event_id)
 
+    @r.get("/explain-ipo/{symbol}", response_model=AgentReply)
+    def explain_ipo_route(symbol: str):
+        from .explain import explain_ipo
+
+        s, conn = ctx()
+        return explain_ipo(conn, symbol.upper()[:30])
+
     @r.post("/scan")
     def scan():
         s, conn = ctx()

@@ -19,7 +19,8 @@ INVEST = 100_000   # ₹ used for "per ₹1 lakh invested" figures
 BONUS_RE = re.compile(r"bonus\s*(\d+)\s*:\s*(\d+)", re.I)
 RIGHTS_RE = re.compile(r"rights\s*(\d+)\s*:\s*(\d+)(?:.*?premium\s*(?:rs\.?|₹)?\s*([\d.]+))?", re.I)
 SPLIT_RE = re.compile(r"(?:rs\.?|re\.?|₹)\s*(\d+(?:\.\d+)?)\D+?(?:to|into)\s*(?:rs\.?|re\.?|₹)\s*(\d+(?:\.\d+)?)", re.I)
-TYPE_LABEL = {"DIVIDEND": "Dividend", "BONUS": "Bonus issue", "SPLIT": "Stock split", "RIGHTS": "Rights issue", "BUYBACK": "Buyback"}
+TYPE_LABEL = {"DIVIDEND": "Dividend", "BONUS": "Bonus issue", "SPLIT": "Stock split", "RIGHTS": "Rights issue", "BUYBACK": "Buyback",
+              "IPO": "IPO", "LISTED": "Newly listed"}
 
 
 def _quote(sym: str) -> str:
@@ -133,12 +134,65 @@ def build(conn, days_ahead: int = 45, watch_only: bool = False, nifty500_only: b
             "what_you_get": get, "tags": tags, "in_watchlist": sym in watch, "in_nifty500": sym in n500,
             "link": _quote(sym), **ev,
         })
-    out.sort(key=lambda a: (a["days_left"] < 0, a["days_left"] if a["days_left"] >= 0 else -a["days_left"],
+    if not watch_only:
+        out += _ipos(conn, today, px, include_passed)
+    out.sort(key=lambda a: (a["group"] == "Recently listed", a["days_left"] < 0,
+                            a["days_left"] if a["days_left"] >= 0 else -a["days_left"],
                             not a["in_watchlist"], -(a.get("yield_pct") or 0)))
     return out
 
 
+def _ipos(conn, today: date, px: dict, include_passed: bool) -> list[dict]:
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='ipos'").fetchone():
+        return []
+    out = []
+    for r in db.rows(conn, "SELECT * FROM ipos"):
+        band = (f"₹{r['price_low']:g}" if r["price_low"] == r["price_high"] else f"₹{r['price_low']:g}–{r['price_high']:g}") \
+            if r["price_low"] else "price n/a"
+        sme = r["board"] == "SME"
+        if r["listing_date"]:
+            ld = date.fromisoformat(r["listing_date"])
+            if (today - ld).days > 14:
+                continue
+            now, issue = px.get(r["symbol"]), r["issue_price"]
+            perf = f" → latest close ₹{now:,.2f} ({100 * (now / issue - 1):+.1f}% vs issue price)" if now and issue else ""
+            out.append({"id": None, "symbol": r["symbol"], "type": "LISTED", "type_label": TYPE_LABEL["LISTED"],
+                        "purpose": r["company"], "buy_by": r["listing_date"], "days_left": (ld - today).days,
+                        "group": "Recently listed", "ex_date": None, "record_date": None, "price": now,
+                        "what_you_get": f"{r['company']}: listed {ld.strftime('%d %b')} at issue price ₹{issue:g}{perf}" if issue else r["company"],
+                        "tags": ["SME"] if sme else ["Mainboard"], "in_watchlist": False, "in_nifty500": False,
+                        "link": f"https://www.nseindia.com/get-quotes/equity?symbol={r['symbol']}",
+                        "gain_pct": round(100 * (now / issue - 1), 2) if now and issue else None})
+            continue
+        if not r["close_date"]:
+            continue
+        close = date.fromisoformat(r["close_date"])
+        left = (close - today).days
+        if left < 0 and not include_passed:
+            continue
+        opens = date.fromisoformat(r["open_date"]) if r["open_date"] else None
+        is_open = opens is None or opens <= today
+        sub = f" · subscribed {r['subscribed_times']:.2f}× so far" if r["subscribed_times"] is not None and is_open else ""
+        when = f"Open now, apply by {close.strftime('%a %d %b')}" if is_open else \
+            f"Opens {opens.strftime('%a %d %b')}, closes {close.strftime('%a %d %b')}"
+        tags = ["SME · higher risk, large minimum lot" if sme else "Mainboard"]
+        if r["subscribed_times"] is not None and r["subscribed_times"] >= 1 and is_open:
+            tags.append(f"Oversubscribed {r['subscribed_times']:.1f}×")
+        group = ("Deadline passed" if left < 0 else "Act today" if left == 0 else "Act by tomorrow" if left == 1
+                 else "This week" if left <= 7 else "Later")
+        out.append({"id": None, "symbol": r["symbol"], "type": "IPO", "type_label": "IPO" + (" (SME)" if sme else ""),
+                    "purpose": r["company"], "buy_by": r["close_date"], "days_left": left, "group": group,
+                    "ex_date": None, "record_date": None, "price": None,
+                    "what_you_get": f"{r['company']}: price band {band}{sub}. {when}; apply via your broker app (UPI mandate) "
+                                    f"before the cut-off on the closing day",
+                    "tags": tags, "in_watchlist": False, "in_nifty500": False,
+                    "link": "https://www.nseindia.com/market-data/all-upcoming-issues-ipo",
+                    "subscribed_times": r["subscribed_times"], "is_open": is_open})
+    return out
+
+
 def summary(alerts: list[dict]) -> dict:
-    return {"urgent": sum(a["days_left"] in (0, 1) for a in alerts), "this_week": sum(2 <= a["days_left"] <= 7 for a in alerts),
-            "total": sum(a["days_left"] >= 0 for a in alerts),
-            "by_type": {t: sum(a["type"] == t for a in alerts) for t in RETAIL_TYPES}}
+    act = [a for a in alerts if a["type"] != "LISTED"]
+    return {"urgent": sum(a["days_left"] in (0, 1) for a in act), "this_week": sum(2 <= a["days_left"] <= 7 for a in act),
+            "total": sum(a["days_left"] >= 0 for a in act),
+            "by_type": {t: sum(a["type"] == t for a in alerts) for t in (*RETAIL_TYPES, "IPO", "LISTED")}}

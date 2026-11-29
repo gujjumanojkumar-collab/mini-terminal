@@ -156,6 +156,12 @@ CREATE TABLE IF NOT EXISTS macro (
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
+CREATE TABLE IF NOT EXISTS ipos (                 -- NSE IPOs: open, forthcoming, recently listed
+    symbol TEXT PRIMARY KEY, company TEXT, board TEXT, status TEXT, open_date TEXT, close_date TEXT,
+    price_low REAL, price_high REAL, issue_price REAL, shares_offered REAL, subscribed_times REAL,
+    listing_date TEXT, updated_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS index_daily (          -- every NSE index, daily close + valuation (ind_close_all)
     index_name  TEXT NOT NULL,
     trade_date  TEXT NOT NULL,

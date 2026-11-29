@@ -40,6 +40,8 @@ class Jarvis:
 
     def known_symbols(self) -> set[str]:
         syms = {r[0] for r in self.conn.execute("SELECT DISTINCT symbol FROM dividend_calendar")}
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='ipos'").fetchone():
+            syms |= {r[0] for r in self.conn.execute("SELECT symbol FROM ipos")}
         if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='index_snapshot'").fetchone():
             syms |= {r[0] for r in self.conn.execute("SELECT DISTINCT symbol FROM index_snapshot WHERE is_index=0")}
         return syms
@@ -89,14 +91,20 @@ class Jarvis:
         if k == "alerts":
             return briefing.opportunities(self.conn, intent)
         if k == "explain_action":
-            from .explain import explain
+            from .explain import explain, explain_ipo
 
+            if intent.event_type == "IPO" and intent.symbol:
+                return explain_ipo(self.conn, intent.symbol)
             if not intent.symbol and intent.event_type:
                 today = __import__("datetime").date.today().isoformat()
-                ups = db.rows(self.conn, "SELECT DISTINCT symbol FROM dividend_calendar WHERE event_type=? "
-                                         "AND COALESCE(ex_date, meeting_date) >= ?", (intent.event_type, today))
+                ups = (db.rows(self.conn, "SELECT symbol FROM ipos WHERE close_date >= ? AND listing_date IS NULL", (today,))
+                       if intent.event_type == "IPO" else
+                       db.rows(self.conn, "SELECT DISTINCT symbol FROM dividend_calendar WHERE event_type=? "
+                                          "AND COALESCE(ex_date, meeting_date) >= ?", (intent.event_type, today)))
                 if len(ups) == 1:  # only one upcoming bonus/split/...: that must be the one
                     intent.symbol = ups[0]["symbol"]
+                    if intent.event_type == "IPO":
+                        return explain_ipo(self.conn, intent.symbol)
             if not intent.symbol:
                 return AgentReply(agent="explain", ok=False, title="Which stock?",
                                   speech="Which company's corporate action should I explain? For example: explain the TECHM bonus.")

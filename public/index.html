@@ -74,13 +74,14 @@ main section:not([hidden]){animation:rise .35s ease-out}
 .tile{border-radius:10px;padding:10px 12px;border:1px solid rgba(255,255,255,.06);min-height:78px;display:flex;flex-direction:column;justify-content:space-between}
 .tile .nm{font:600 12.5px/1.2 "Space Grotesk",system-ui,sans-serif;color:#E6E8EB;letter-spacing:.3px}
 .tile .pc{font:700 18px/1.2 "Space Grotesk",system-ui,sans-serif}
-.tile .sub{font-size:11px;color:rgba(230,232,235,.75)}
+.tile .sub{font-size:11px;color:rgba(230,232,235,.78);display:flex;justify-content:space-between;gap:6px;white-space:nowrap}
 .chip{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11.5px;font-weight:600;border:1px solid var(--line);color:var(--muted)}
 .chip.hot{border-color:rgba(255,107,107,.5);color:#FFB3B3;background:rgba(255,107,107,.08)}
 .chip.soon{border-color:rgba(255,176,32,.5);color:#FFD07A;background:rgba(255,176,32,.08)}
 .t-DIVIDEND{color:#7FE3B0;background:rgba(61,214,140,.12)} .t-BONUS{color:#FFD07A;background:rgba(245,166,35,.14)}
 .t-SPLIT{color:#9CC3FF;background:rgba(79,143,232,.15)} .t-RIGHTS{color:#D7B4FF;background:rgba(167,120,255,.15)}
 .t-BUYBACK{color:#7FE0E6;background:rgba(56,190,201,.14)}
+.t-IPO{color:#FFB3D9;background:rgba(255,110,180,.14)} .t-LISTED{color:#C9D1D9;background:rgba(201,209,217,.10)}
 .tbl{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
@@ -180,11 +181,11 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
   <section id="alerts" data-title="Alerts" hidden>
     <div class="card">
       <h2>Opportunities you can act on</h2>
-      <p class="note" style="margin-top:0">Dividends, bonus issues, splits, rights issues and buybacks, sorted by the <b>last day to buy and still qualify</b>
+      <p class="note" style="margin-top:0">IPOs, dividends, bonus issues, splits, rights issues and buybacks, sorted by the <b>last day to apply or buy and still qualify</b>
         (you must hold the shares at the close of the trading day before the ex-date). Tap any row for a plain-English explanation.</p>
       <div class="kpis" id="alKpis"></div>
       <form class="row" id="alForm" onsubmit="return false">
-        <label>Type<select id="alType"><option value="">All</option><option>DIVIDEND</option><option>BONUS</option><option>SPLIT</option><option>RIGHTS</option><option>BUYBACK</option></select></label>
+        <label>Type<select id="alType"><option value="">All</option><option>DIVIDEND</option><option>BONUS</option><option>SPLIT</option><option>RIGHTS</option><option>BUYBACK</option><option value="IPO">IPO</option><option value="LISTED">Newly listed</option></select></label>
         <label>Min dividend yield %<input id="alYield" type="number" min="0" max="20" step="0.5" value="0"></label>
         <label class="switch"><input type="checkbox" id="alN500"> NIFTY 500 stocks only</label>
         <label class="switch"><input type="checkbox" id="alWatch"> My watchlist only</label>
@@ -472,7 +473,8 @@ async function loadAlerts() {
       {h: "What you get", f: a => `<span style="white-space:normal">${esc(a.what_you_get)}</span>`},
       {h: "", f: a => a.tags.map(x => `<span class="pill" style="margin-right:4px">${esc(x)}</span>`).join("")},
       {h: "", f: a => `<button class="pill" type="button">Explain</button> ${nseLink(a.symbol)}`},
-    ], items.filter(a => a.group === g), a => explainEvent({id: a.id, symbol: a.symbol, purpose: a.purpose, event_type: a.type})));
+    ], items.filter(a => a.group === g), a => (a.type === "IPO" || a.type === "LISTED")
+        ? explainIpo(a.symbol, a.purpose) : explainEvent({id: a.id, symbol: a.symbol, purpose: a.purpose, event_type: a.type})));
     const tab = document.querySelector('#tabs button[data-t="alerts"]');
     setAlertCount(sm.urgent);
   } catch (e) { fail($("#alList"), e); }
@@ -498,7 +500,7 @@ async function loadSectors() {
     $("#secHeat").innerHTML = x.sector.map(t => `<div class="tile" style="background:${heatBg(t.pct_change)}"
         title="${esc(t.name)}: ${fmt(t.pct_change)}% today · 1W ${fmt(t.chg_1w)}% · 1M ${fmt(t.chg_1m)}% · P/E ${fmt(t.pe, 1)} · P/B ${fmt(t.pb, 2)} · yield ${fmt(t.div_yield, 2)}%">
         <span class="nm">${esc(t.name.replace(/^NIFTY /, ""))}</span><span class="pc">${arrow(t.pct_change)}%</span>
-        <span class="sub">1M ${t.chg_1m == null ? "—" : (t.chg_1m >= 0 ? "+" : "") + fmt(t.chg_1m) + "%"} · P/E ${fmt(t.pe, 1)}</span></div>`).join("");
+        <span class="sub"><span>1M ${t.chg_1m == null ? "—" : (t.chg_1m >= 0 ? "+" : "") + fmt(t.chg_1m, 1) + "%"}</span><span>P/E ${fmt(t.pe, 1)}</span></span></div>`).join("");
     table($("#secTbl"), [{h: "Sector", f: t => esc(t.name.replace(/^NIFTY /, ""))}, {h: "Close", num: 1, f: t => fmt(t.close)},
       {h: "Today", num: 1, f: t => arrow(t.pct_change), c: t => cls(t.pct_change)}, {h: "1 week", num: 1, f: t => fmt(t.chg_1w), c: t => cls(t.chg_1w)},
       {h: "1 month", num: 1, f: t => fmt(t.chg_1m), c: t => cls(t.chg_1m)}, {h: "P/E", num: 1, f: t => fmt(t.pe, 1)},
@@ -771,6 +773,11 @@ $("#jvSpeak").onclick = () => browserSpeak($("#jvSay").textContent);
 async function explainEvent(ev) {
   jvOpen(); $("#jvYou").textContent = `About: ${ev.symbol} · ${ev.purpose || ev.event_type}`; $("#jvSay").textContent = "…";
   try { const r = await api(`/agent/explain/${ev.id}`); jvRender(r); $("#jvSay").textContent = r.speech; }
+  catch (e) { $("#jvSay").textContent = "Couldn't load the explanation: " + e.message; }
+}
+async function explainIpo(sym, company) {
+  jvOpen(); $("#jvYou").textContent = `About: ${company || sym} IPO`; $("#jvSay").textContent = "…";
+  try { const r = await api(`/agent/explain-ipo/${encodeURIComponent(sym)}`); jvRender(r); $("#jvSay").textContent = r.speech; }
   catch (e) { $("#jvSay").textContent = "Couldn't load the explanation: " + e.message; }
 }
 const nseLink = sym => `<a href="https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(sym)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Open ${esc(sym)} on NSE">NSE ↗</a>`;
