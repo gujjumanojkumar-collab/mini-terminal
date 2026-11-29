@@ -37,6 +37,8 @@ header h1 span{background:linear-gradient(90deg,#F5A623,#FFD27A);-webkit-backgro
 .ticker:hover .track{animation-play-state:paused}
 .ticker .it{font-size:12.5px;color:var(--muted)} .ticker .it b{color:var(--text);margin-right:6px}
 .ticker .sep{color:#3a4450}
+.ticker .lbl{color:var(--accent);font-weight:700;letter-spacing:1px;font-size:11.5px}
+.ticker .brk{margin-left:6px;padding:1px 6px;border-radius:99px;font-size:10.5px;font-weight:700;color:#0B0F14;background:linear-gradient(90deg,#F5A623,#FFD27A)}
 @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 .badge{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
 .badge.demo{border-color:var(--warn);color:var(--warn)}
@@ -429,17 +431,21 @@ async function loadHero() {
   } catch {}
 }
 async function loadTicker() {
+  // Only what's worth noticing: the day's top gainers and 52-week-high breakouts (NIFTY 500)
   try {
-    const [m, wl] = await Promise.all([api("/market?top=6").catch(() => null), api("/watchlist").catch(() => [])]);
-    const items = [];
-    if (m && m.index) items.push({s: m.index_name, p: m.index.ltp, c: m.index.pct_change});
-    const inMk = Object.fromEntries(((m && m.watchlist) || []).map(r => [r.symbol, r]));
-    wl.forEach(w => { const r = inMk[w.symbol]; items.push({s: w.symbol, p: r ? r.ltp : w.last_close, c: r ? r.pct_change : w.chg_1d_pct}); });
-    if (m) [...(m.gainers || []), ...(m.losers || [])].forEach(r => { if (!items.some(x => x.s === r.symbol)) items.push({s: r.symbol, p: r.ltp, c: r.pct_change}); });
-    if (!items.length) return;
-    const one = items.map(x => `<span class="it"><b>${esc(x.s)}</b>${x.p != null ? fmt(x.p) : "—"} <span class="${cls(x.c)}">${arrow(x.c)}%</span></span>`).join('<span class="sep">│</span>');
+    const m = await api("/market?top=15");
+    if (!m) return;
+    const gainers = (m.gainers || []).filter(r => (r.pct_change || 0) > 0).slice(0, 12);
+    const breakouts = m.breakouts || [];
+    const it = (r, tag) => `<span class="it"><b>${esc(r.symbol)}</b>${fmt(r.ltp)} <span class="${cls(r.pct_change)}">${arrow(r.pct_change)}%</span>${tag || ""}</span>`;
+    const parts = [];
+    if (gainers.length) parts.push(`<span class="it lbl">TOP GAINERS · ${esc(m.trade_date)}</span>`, ...gainers.map(r => it(r)));
+    if (breakouts.length) parts.push(`<span class="it lbl">🚀 52-WEEK HIGH BREAKOUTS</span>`,
+      ...breakouts.map(r => it(r, ` <span class="brk">NEW 52W HIGH ₹${fmt(r.high_52w)}</span>`)));
+    if (!parts.length) return;
+    const one = parts.join('<span class="sep">│</span>');
     $("#tickTrack").innerHTML = one + '<span class="sep">│</span>' + one + '<span class="sep">│</span>';  // doubled for a seamless loop
-    $("#tickTrack").style.animationDuration = Math.max(30, items.length * 4) + "s";
+    $("#tickTrack").style.animationDuration = Math.max(30, parts.length * 4) + "s";
     $("#ticker").hidden = false;
   } catch {}
 }

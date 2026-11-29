@@ -207,7 +207,7 @@ def market_overview(conn, index_name: str = "NIFTY 500", top: int = 10) -> dict 
         x["from_high_pct"] = round(100 * (x["ltp"] / x["high_52w"] - 1), 2) if x["high_52w"] and x["ltp"] else None
         x["from_low_pct"] = round(100 * (x["ltp"] / x["low_52w"] - 1), 2) if x["low_52w"] and x["ltp"] else None
     watch = db.watch_symbols(conn)
-    pick = lambda xs: [{k: x.get(k) for k in ("symbol", "ltp", "pct_change", "volume", "value", "high_52w", "low_52w",  # noqa: E731
+    pick = lambda xs: [{k: x.get(k) for k in ("symbol", "ltp", "high", "pct_change", "volume", "value", "high_52w", "low_52w",  # noqa: E731
                                                "from_high_pct", "from_low_pct", "chg_30d", "chg_365d")} for x in xs]
     return {
         "index_name": index_name, "trade_date": d, "source": rows[0]["source"] if rows else None,
@@ -221,6 +221,9 @@ def market_overview(conn, index_name: str = "NIFTY 500", top: int = 10) -> dict 
         "most_traded": pick(sorted(st, key=lambda x: -(x["value"] or 0))[:top]),
         "near_high": pick(sorted([x for x in st if x["from_high_pct"] is not None], key=lambda x: -x["from_high_pct"])[:top]),
         "near_low": pick(sorted([x for x in st if x["from_low_pct"] is not None], key=lambda x: x["from_low_pct"])[:top]),
+        # breakout = the day's HIGH reached the 52-week high (a new 52-week high was made today)
+        "breakouts": pick(sorted([x for x in st if x.get("high") and x.get("high_52w") and x["high"] >= 0.999 * x["high_52w"]],
+                                 key=lambda x: -(x["pct_change"] or 0))[:max(top, 25)]),
         "watchlist": pick([x for x in st if x["symbol"] in watch]),
     }
 
