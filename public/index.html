@@ -50,6 +50,8 @@ input,select{background:var(--panel2);color:var(--text);border:1px solid var(--l
 button.primary{background:var(--accent);color:#111;border:0;border-radius:6px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:40px}
 .note{font-size:12px;color:var(--muted);margin-top:8px}
 .err{color:var(--down);white-space:pre-wrap}
+.breadth{display:flex;height:26px;border-radius:6px;overflow:hidden;gap:2px;margin:6px 0}
+.breadth div{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#0B0F14;min-width:0;white-space:nowrap;overflow:hidden}
 .pill{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel2);font-size:12px}
 footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
 @media (max-width:600px){main{padding:12px} .chart{height:220px}}
@@ -104,6 +106,19 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
     <div class="grid" style="margin-top:16px">
       <div class="card"><h2>Next 14 days · watchlist</h2><div class="tbl"><table id="next"></table></div></div>
       <div class="card"><h2>Latest filings</h2><div id="latestFilings"></div></div>
+    </div>
+  </section>
+
+  <section id="market" data-title="Market" hidden>
+    <div class="card"><h2 id="mkTitle">NIFTY 500</h2><div class="kpis" id="mkKpis"></div>
+      <div id="mkBreadth"></div><p class="note" id="mkNote"></p></div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card"><h2>Top gainers</h2><div class="tbl"><table id="mkUp"></table></div></div>
+      <div class="card"><h2>Top losers</h2><div class="tbl"><table id="mkDn"></table></div></div>
+      <div class="card"><h2>Most traded (₹ crore)</h2><div class="tbl"><table id="mkVal"></table></div></div>
+      <div class="card"><h2>Your watchlist in the NIFTY 500</h2><div class="tbl"><table id="mkWl"></table></div></div>
+      <div class="card"><h2>Closest to 52-week high</h2><div class="tbl"><table id="mkHi"></table></div></div>
+      <div class="card"><h2>Closest to 52-week low</h2><div class="tbl"><table id="mkLo"></table></div></div>
     </div>
   </section>
 
@@ -268,6 +283,31 @@ loaders.overview = async () => {
     $("#latestFilings").innerHTML = f.length ? f.map(r => `<p><b>${esc(r.symbol)}</b> <span class="muted">${esc(r.filed_at.slice(0, 10))}</span> · ${esc(r.summary)}
       ${r.red_flags.length ? `<span class="flag">⚠ ${esc(r.red_flags.map(x => x.flag).join(", "))}</span>` : ""}</p>`).join("") : `<p class="muted">No filings yet.</p>`;
   } catch (e) { fail($("#latestFilings"), e); }
+};
+
+loaders.market = async () => {
+  try {
+    const m = await api("/market?index=" + encodeURIComponent("NIFTY 500"));
+    if (!m) { $("#mkNote").textContent = "No market snapshot yet. It arrives with the next data collection, or drop an NSE Market Watch CSV into imports/marketwatch/."; return; }
+    const i = m.index || {}, b = m.breadth;
+    $("#mkTitle").textContent = `${m.index_name} · ${m.trade_date}`;
+    $("#mkKpis").innerHTML = [["Index", fmt(i.ltp)], ["Day", `<span class="${cls(i.pct_change)}">${fmt(i.pct_change)}%</span>`],
+      ["30 days", `<span class="${cls(i.chg_30d)}">${fmt(i.chg_30d)}%</span>`], ["1 year", `<span class="${cls(i.chg_365d)}">${fmt(i.chg_365d)}%</span>`],
+      ["Advances / declines", `${b.advances} / ${b.declines}`], ["Within 2% of 52-wk high", b.near_52w_high], ["Within 2% of 52-wk low", b.near_52w_low]]
+      .map(([k, v]) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`).join("");
+    const pct = n => 100 * n / Math.max(b.total, 1);
+    $("#mkBreadth").innerHTML = `<div class="breadth" role="img" aria-label="${b.advances} advancing, ${b.unchanged} unchanged, ${b.declines} declining">
+      <div style="flex:${pct(b.advances)};background:var(--up)">▲ ${b.advances}</div>
+      ${b.unchanged ? `<div style="flex:${pct(b.unchanged)};background:#6B7480" title="unchanged">${b.unchanged}</div>` : ""}
+      <div style="flex:${pct(b.declines)};background:var(--down)">▼ ${b.declines}</div></div>`;
+    $("#mkNote").textContent = `Source: ${m.source === "nse_api" ? "NSE live API" : "NSE Market Watch CSV"}. ${b.total} stocks.`;
+    const mv = [{h: "Symbol", k: "symbol"}, {h: "LTP", num: 1, f: r => fmt(r.ltp)}, {h: "%", num: 1, f: r => fmt(r.pct_change), c: r => cls(r.pct_change)},
+                {h: "₹ cr", num: 1, f: r => fmt((r.value || 0) / 1e7, 0)}];
+    table($("#mkUp"), mv, m.gainers); table($("#mkDn"), mv, m.losers); table($("#mkVal"), mv, m.most_traded);
+    table($("#mkWl"), [...mv, {h: "1Y %", num: 1, f: r => fmt(r.chg_365d), c: r => cls(r.chg_365d)}, {h: "vs 52w high", num: 1, f: r => fmt(r.from_high_pct) + "%"}], m.watchlist);
+    table($("#mkHi"), [{h: "Symbol", k: "symbol"}, {h: "LTP", num: 1, f: r => fmt(r.ltp)}, {h: "52w high", num: 1, f: r => fmt(r.high_52w)}, {h: "Gap", num: 1, f: r => fmt(r.from_high_pct) + "%"}], m.near_high);
+    table($("#mkLo"), [{h: "Symbol", k: "symbol"}, {h: "LTP", num: 1, f: r => fmt(r.ltp)}, {h: "52w low", num: 1, f: r => fmt(r.low_52w)}, {h: "Above", num: 1, f: r => "+" + fmt(r.from_low_pct) + "%"}], m.near_low);
+  } catch (e) { fail($("#mkKpis"), e); }
 };
 
 loaders.filings = async () => {

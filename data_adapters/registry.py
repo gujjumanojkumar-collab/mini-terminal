@@ -19,6 +19,7 @@ from .institutional import NSEInstitutionalAdapter
 from .macro import MacroAdapter
 from .nse_archives import NSEArchivesAdapter
 from .nse_corporate import BSEAdapter, NSECorporateAdapter
+from .nse_marketwatch import NSEMarketWatchAdapter
 from .nse_session import NSESession
 from .paid_stub import KiteHistoricalAdapter
 from .xbrl import NSEXbrlAdapter
@@ -37,6 +38,7 @@ DEFAULT_CHAINS: dict[str, list[str]] = {
     "fii_dii": ["nse_institutional"],
     "insider_trades": ["nse_institutional"],
     "macro": ["macro"],
+    "index_snapshot": ["nse_marketwatch"],
 }
 
 
@@ -55,6 +57,7 @@ class Registry:
             "nse_xbrl": lambda: NSEXbrlAdapter(cache, nse),
             "nse_institutional": lambda: NSEInstitutionalAdapter(cache, nse),
             "macro": lambda: MacroAdapter(cache, manual_macro_csv),
+            "nse_marketwatch": lambda: NSEMarketWatchAdapter(cache, nse),
             "kite_historical": lambda: KiteHistoricalAdapter(cache),
         } | (factories or {})
         self._instances: dict[str, BaseAdapter] = {}

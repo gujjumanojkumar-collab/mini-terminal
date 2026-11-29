@@ -174,6 +174,8 @@ def parse(text: str, resolver: SymbolResolver) -> Intent:
 
     if re.search(r"\b(brief|briefing|morning|what'?s new|summary of (?:my )?watchlist)\b", low):
         return Intent(kind="briefing", raw=raw)
+    if re.search(r"\b(how(?:'s| is| did) the market|market (?:today|update|breadth)|nifty|top (?:gainers|losers)|gainers|losers)\b", low):
+        return Intent(kind="market", raw=raw)
     if re.search(r"\b(bulk|block)\s+deals?\b", low):
         return Intent(kind="bulk_deals", symbol=resolver.find_in(t), raw=raw)
     if re.search(r"\b(dividends?|ex-?dates?|record dates?)\b", low) and not re.search(r"\bcheck\b", low):

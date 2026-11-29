@@ -78,6 +78,8 @@ class Jarvis:
             return briefing.bulk_deals(self.conn, intent)
         if k == "dividends":
             return briefing.dividends(self.conn, intent)
+        if k == "market":
+            return briefing.market(self.conn)
         if k == "prepare_order":
             return guardrail.prepare(self.conn, self.s, intent, session_id)
         if k == "confirm":

@@ -7,6 +7,7 @@ Run by the scheduler, the API, or the shell:
     python -m terminal.jobs filings           # XBRL financials, then PDFs for board outcomes
     python -m terminal.jobs postmarket        # EOD + bulk/block + FII/DII + insider (after 18:00 IST)
     python -m terminal.jobs macro
+    python -m terminal.jobs market            # NIFTY 500 snapshot (API) + imports/marketwatch/*.csv
     python -m terminal.jobs alerts
     python -m terminal.jobs sources           # show adapter chains
 """
@@ -298,6 +299,45 @@ def refresh_institutional(settings=None, conn=None, days_back: int = 3) -> dict:
     return out
 
 
+def _store_index_rows(conn, rows: list[dict]) -> int:
+    if not rows:
+        return 0
+    cols = list(rows[0].keys())
+    with db.tx(conn):
+        conn.executemany(f"INSERT OR REPLACE INTO index_snapshot({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                         [tuple(r[c] for c in cols) for r in rows])
+    return len(rows)
+
+
+def import_marketwatch_files(settings=None, conn=None, folder: str | Path | None = None) -> dict:
+    """Load NSE Market Watch CSVs you downloaded yourself (imports/marketwatch/*.csv)."""
+    from data_adapters.nse_marketwatch import load_file
+
+    s = settings or get_settings()
+    conn = conn or db.connect(s.db_path)
+    folder = Path(folder or Path(__file__).resolve().parent.parent / "imports" / "marketwatch")
+    out = {}
+    for f in sorted(folder.glob("*.csv")):
+        try:
+            out[f.name] = _store_index_rows(conn, load_file(f))
+        except (ValueError, KeyError) as e:
+            log.warning("market watch file %s skipped: %s", f.name, e)
+    return out
+
+
+def refresh_index_snapshot(settings=None, conn=None, indices=("NIFTY 500",)) -> dict:
+    """Today's constituents from the NSE API, plus any manual CSVs in imports/marketwatch/."""
+    s, conn, reg = _ctx(settings, conn)
+    out = {"files": sum(import_marketwatch_files(s, conn).values())}
+    for idx in indices:
+        try:
+            out[idx] = _store_index_rows(conn, reg.call("index_snapshot", "index_snapshot", idx))
+        except (AdapterError, NotAvailable) as e:
+            log.warning("index snapshot %s failed: %s", idx, e)
+            out[idx] = 0
+    return out
+
+
 def refresh_macro(settings=None, conn=None) -> int:
     s, conn, reg = _ctx(settings, conn)
     try:
@@ -377,6 +417,7 @@ JOBS = {
     "institutional": lambda a: refresh_institutional(),
     "postmarket": lambda a: post_market(),
     "macro": lambda a: refresh_macro(),
+    "market": lambda a: refresh_index_snapshot(),
     "alerts": lambda a: daily_alerts(),
     "sources": lambda a: registry().describe(),
 }

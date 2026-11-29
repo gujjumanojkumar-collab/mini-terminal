@@ -15,6 +15,7 @@ IntentKind = Literal[
     "symbol_check",    # "check Coal India's latest board meeting and delivery percentage"
     "bulk_deals",      # "any bulk deals in my watchlist today?"
     "dividends",       # "upcoming dividends"
+    "market",          # "how's the market?" / "top gainers today"
     "prepare_order",   # "prepare a GTT buy order for ITC at 452"
     "confirm",         # "confirm 4 7 2 1"
     "cancel",          # "cancel" / "cancel the order"

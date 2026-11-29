@@ -156,6 +156,17 @@ CREATE TABLE IF NOT EXISTS macro (
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
+CREATE TABLE IF NOT EXISTS index_snapshot (      -- NSE Market Watch: every constituent of an index for a day
+    index_name TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    symbol     TEXT NOT NULL,
+    is_index   INTEGER NOT NULL DEFAULT 0,
+    open REAL, high REAL, low REAL, prev_close REAL, ltp REAL, change REAL, pct_change REAL,
+    volume REAL, value REAL, high_52w REAL, low_52w REAL, chg_30d REAL, chg_365d REAL,
+    source     TEXT,
+    PRIMARY KEY (index_name, trade_date, symbol)
+);
+
 CREATE TABLE IF NOT EXISTS pending_orders (      -- Jarvis human-in-the-loop queue
     id          TEXT PRIMARY KEY,
     session_id  TEXT NOT NULL,

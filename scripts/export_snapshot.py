@@ -38,6 +38,9 @@ def export(src_path: str, out_path: str | Path, years: int = 3, meta: dict | Non
                 dst.execute(f"DELETE FROM {t}")
         for t in ("price_bars", "adj_bars"):
             dst.execute(f"DELETE FROM {t} WHERE date < ? OR symbol NOT IN ({qs})", (since, *watch))
+        if dst.execute("SELECT 1 FROM sqlite_master WHERE name='index_snapshot'").fetchone():
+            # ~500 rows/day per index: keep the last 60 days so the published file stays small
+            dst.execute("DELETE FROM index_snapshot WHERE trade_date < ?", ((date.today() - timedelta(days=60)).isoformat(),))
         for k, v in ({"dataset": "snapshot", "generated_at": datetime.now().isoformat(timespec="seconds")} | (meta or {})).items():
             dst.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (k, v if isinstance(v, str) else json.dumps(v)))
     dst.execute("PRAGMA journal_mode=DELETE")

@@ -173,6 +173,44 @@ def insider(days: int = 30, watch_only: bool = False, limit: int = 300):
     return [r for r in out if not watch_only or r["symbol"] in w]
 
 
+def market_overview(conn, index_name: str = "NIFTY 500", top: int = 10) -> dict | None:
+    """Latest Market Watch snapshot for an index: index move, breadth, movers, most traded, 52-week extremes."""
+    r = conn.execute("SELECT MAX(trade_date) FROM index_snapshot WHERE index_name=?", (index_name,)).fetchone()
+    if not r or not r[0]:
+        return None
+    d = r[0]
+    rows = db.rows(conn, "SELECT * FROM index_snapshot WHERE index_name=? AND trade_date=?", (index_name, d))
+    idx = next((x for x in rows if x["is_index"]), None)
+    st = [x for x in rows if not x["is_index"] and x["pct_change"] is not None]
+    for x in st:
+        x["from_high_pct"] = round(100 * (x["ltp"] / x["high_52w"] - 1), 2) if x["high_52w"] and x["ltp"] else None
+        x["from_low_pct"] = round(100 * (x["ltp"] / x["low_52w"] - 1), 2) if x["low_52w"] and x["ltp"] else None
+    watch = db.watch_symbols(conn)
+    pick = lambda xs: [{k: x.get(k) for k in ("symbol", "ltp", "pct_change", "volume", "value", "high_52w", "low_52w",  # noqa: E731
+                                               "from_high_pct", "from_low_pct", "chg_30d", "chg_365d")} for x in xs]
+    return {
+        "index_name": index_name, "trade_date": d, "source": rows[0]["source"] if rows else None,
+        "index": idx and {k: idx[k] for k in ("ltp", "change", "pct_change", "high", "low", "high_52w", "low_52w", "chg_30d", "chg_365d", "value")},
+        "breadth": {"advances": sum(x["pct_change"] > 0 for x in st), "declines": sum(x["pct_change"] < 0 for x in st),
+                    "unchanged": sum(x["pct_change"] == 0 for x in st), "total": len(st),
+                    "near_52w_high": sum(x["from_high_pct"] is not None and x["from_high_pct"] >= -2 for x in st),
+                    "near_52w_low": sum(x["from_low_pct"] is not None and x["from_low_pct"] <= 2 for x in st)},
+        "gainers": pick(sorted(st, key=lambda x: -x["pct_change"])[:top]),
+        "losers": pick(sorted(st, key=lambda x: x["pct_change"])[:top]),
+        "most_traded": pick(sorted(st, key=lambda x: -(x["value"] or 0))[:top]),
+        "near_high": pick(sorted([x for x in st if x["from_high_pct"] is not None], key=lambda x: -x["from_high_pct"])[:top]),
+        "near_low": pick(sorted([x for x in st if x["from_low_pct"] is not None], key=lambda x: x["from_low_pct"])[:top]),
+        "watchlist": pick([x for x in st if x["symbol"] in watch]),
+    }
+
+
+@app.get("/market")
+def market(index: str = "NIFTY 500", top: int = 10):
+    if not _has("index_snapshot"):
+        return None
+    return market_overview(_conn, index, min(max(top, 1), 50))
+
+
 @app.get("/macro")
 def macro():
     return db.rows(_conn, """SELECT m.* FROM macro m JOIN (SELECT indicator, MAX(as_of) a FROM macro GROUP BY indicator) x

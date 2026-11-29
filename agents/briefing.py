@@ -29,6 +29,9 @@ def morning_briefing(conn) -> AgentReply:
     dls = tools.deals(conn, 1, w)
 
     s = []
+    mk = market_line(conn)
+    if mk:
+        s.append(mk)
     if divs:
         d = divs[0]
         more = f", and {len(divs) - 1} more this week" if len(divs) > 1 else ""
@@ -59,8 +62,38 @@ def morning_briefing(conn) -> AgentReply:
         Table(title="Bulk / block deals", columns=["Date", "Type", "Symbol", "Client", "Side", "Qty", "Price"],
               rows=[[r["deal_date"], r["kind"], r["symbol"], r["client_name"], r["side"], r["qty"], r["price"]] for r in dls]),
     ]
+    if len(s) > 4:  # keep it short: market + the 3 most useful lines
+        s = s[:4]
     return AgentReply(agent=NAME, title="Morning briefing", speech=" ".join(s[:4]),
                       tables=[t for t in tables if t.rows], citations=[c for c in map(_cite, fils) if c])
+
+
+def market_line(conn, index_name: str = "NIFTY 500") -> str | None:
+    try:
+        from terminal.api import market_overview
+
+        m = market_overview(conn, index_name, top=1)
+    except Exception:  # noqa: BLE001 - no snapshot table yet
+        return None
+    if not m or not m.get("index"):
+        return None
+    i, b, g = m["index"], m["breadth"], (m["gainers"] or [{}])[0]
+    move = "rose" if (i["pct_change"] or 0) >= 0 else "fell"
+    top = f"; top gainer {g['symbol']} {g['pct_change']:+.1f} percent" if g.get("symbol") else ""
+    return (f"On {_spoken_date(m['trade_date'])} the {index_name.title()} {move} "
+            f"{abs(i['pct_change'] or 0):.2f} percent, with {b['advances']} stocks up and {b['declines']} down{top}.")
+
+
+def market(conn) -> AgentReply:
+    from terminal.api import market_overview
+
+    m = market_overview(conn, "NIFTY 500", top=5)
+    if not m:
+        return AgentReply(agent=NAME, ok=False, title="Market", speech="I don't have a market snapshot yet.")
+    t = lambda title, rows: Table(title=title, columns=["Symbol", "LTP", "% change"],  # noqa: E731
+                                  rows=[[r["symbol"], r["ltp"], r["pct_change"]] for r in rows])
+    return AgentReply(agent=NAME, title=f"NIFTY 500 · {m['trade_date']}", speech=market_line(conn),
+                      tables=[t("Top gainers", m["gainers"]), t("Top losers", m["losers"]), t("Most traded", m["most_traded"])])
 
 
 def symbol_check(conn, intent: Intent) -> AgentReply:
