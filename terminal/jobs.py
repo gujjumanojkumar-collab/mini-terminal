@@ -186,8 +186,9 @@ def refresh_xbrl(settings=None, conn=None, per_symbol: int = 6) -> int:
         if br.open:
             break
         try:
-            # without a date range NSE returns an old page (seen: nothing after Dec 2024), so ask for ~15 months
-            listings = reg.call("financials", "list_results", sym, "Quarterly", date.today() - timedelta(days=460), date.today())
+            # NB: a from/to date range makes NSE return 0 rows; this list stops at Dec 2024 (pre "integrated filing"),
+            # so newer quarters come from results-comparision (refresh_results_cmp)
+            listings = reg.call("financials", "list_results", sym)
             br.ok()
         except (AdapterError, NotAvailable) as e:
             log.warning("XBRL list %s failed: %s", sym, e)
@@ -398,6 +399,30 @@ def _index_from_bhavcopy(conn, reg, idx: str) -> list[dict]:
     return rows
 
 
+def load_index_closes(settings=None, conn=None, days: int | None = None) -> int:
+    """All NSE indices (sectors + broad market) with P/E, P/B, dividend yield. Backfills 45 days the first time."""
+    s, conn, reg = _ctx(settings, conn)
+    have = conn.execute("SELECT COUNT(DISTINCT trade_date) FROM index_daily").fetchone()[0]
+    days = days or (45 if have < 15 else 6)
+    n, d, br = 0, date.today() - timedelta(days=days), Breaker("NSE index file")
+    while d <= date.today() and not br.open:
+        try:
+            rows = reg.call("index_close", "index_close", d)
+            cols = list(rows[0].keys())
+            with db.tx(conn):
+                conn.executemany(f"INSERT OR REPLACE INTO index_daily({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                                 [tuple(r[c] for c in cols) for r in rows])
+            n += len(rows)
+            br.ok()
+        except NotAvailable:
+            pass
+        except (AdapterError, IndexError) as e:
+            log.warning("index file %s failed: %s", d, e)
+            br.fail(e)
+        d += timedelta(days=1)
+    return n
+
+
 def refresh_macro(settings=None, conn=None) -> int:
     s, conn, reg = _ctx(settings, conn)
     try:
@@ -478,6 +503,7 @@ JOBS = {
     "postmarket": lambda a: post_market(),
     "macro": lambda a: refresh_macro(),
     "market": lambda a: refresh_index_snapshot(),
+    "sectors": lambda a: load_index_closes(days=a),
     "alerts": lambda a: daily_alerts(),
     "sources": lambda a: registry().describe(),
 }

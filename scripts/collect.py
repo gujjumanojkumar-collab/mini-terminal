@@ -131,6 +131,7 @@ def run(stage: str, pull: bool, do_publish: bool, watchlist: Path) -> dict:
         ("filings", "NSE XBRL results + NSE/BSE PDFs", lambda: jobs.refresh_filings(s, conn, days_back=3)),
         ("institutional", "Bulk/block deals, FII/DII, insider", lambda: jobs.refresh_institutional(s, conn, days_back=5)),
         ("macro", "RBI / MoSPI", lambda: jobs.refresh_macro(s, conn)),
+        ("sectors", "NSE all-indices file (sectors, P/E, P/B, yield)", lambda: jobs.load_index_closes(s, conn)),
         ("market_watch", "NSE NIFTY 500 market watch (API + imports/)", lambda: jobs.refresh_index_snapshot(s, conn)),
         ("summaries", "Jarvis 3-bullet filing summaries", lambda: scanner.summarise_pending(s, conn)),
     ]
@@ -156,7 +157,7 @@ def run(stage: str, pull: bool, do_publish: bool, watchlist: Path) -> dict:
               + (f"\n              first warning: {cap.msgs[0][:160]}" if cap.msgs else ""))
 
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in
-              ("price_bars", "adj_bars", "dividend_calendar", "filings", "deals", "fii_dii", "insider_trades", "macro", "index_snapshot")}
+              ("price_bars", "adj_bars", "dividend_calendar", "filings", "deals", "fii_dii", "insider_trades", "macro", "index_snapshot", "index_daily")}
     report["rows"] = counts
     report["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     print("rows in collector DB:", counts)

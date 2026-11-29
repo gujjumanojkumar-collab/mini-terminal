@@ -225,6 +225,57 @@ def market_overview(conn, index_name: str = "NIFTY 500", top: int = 10) -> dict 
     }
 
 
+import re as _re
+
+BROAD = ["NIFTY 50", "NIFTY NEXT 50", "NIFTY 100", "NIFTY 200", "NIFTY 500", "NIFTY MIDCAP 100", "NIFTY MIDCAP 150",
+         "NIFTY SMALLCAP 100", "NIFTY SMALLCAP 250", "NIFTY MICROCAP 250", "NIFTY TOTAL MARKET"]
+SECTOR_RE = _re.compile(r"\b(AUTO|BANK|FINANCIAL SERVICES|FMCG|IT|MEDIA|METAL|PHARMA|REALTY|HEALTHCARE|CONSUMER DURABLES|"
+                        r"OIL ?& ?GAS|ENERGY|INFRASTRUCTURE|PSE|CPSE|COMMODITIES|CHEMICALS|DEFENCE|CAPITAL MARKETS|"
+                        r"PSU BANK|PRIVATE BANK|MNC|SERVICES SECTOR|CONSUMPTION|HOUSING|INDIA TOURISM|EV|RAILWAYS)\b")
+NOT_SECTOR_RE = _re.compile(r"ALPHA|QUALITY|LOW VOL|MOMENTUM|VALUE|EQUAL|LIQUID|DIVIDEND|GROWTH|\d+:\d+|\d+/\d+|SHARIAH|"
+                            r"GOVT|G-SEC|BOND|SDL|RATE|LEVERAGE|INVERSE|TOP \d|SELECT|ENHANCED|EXCL|ESG|\bTR\b|\bPR\b")
+
+
+def _bucket(name: str) -> str | None:
+    if name in BROAD:
+        return "broad"
+    if name == "INDIA VIX":
+        return "vix"
+    if name.startswith("NIFTY") and SECTOR_RE.search(name) and not NOT_SECTOR_RE.search(name):
+        return "sector"
+    return None
+
+
+@app.get("/sectors")
+def sectors():
+    """Every NSE sector + broad index for the latest day, with 1-week and 1-month change and valuation."""
+    if not _has("index_daily"):
+        return None
+    days = [r[0] for r in _conn.execute("SELECT DISTINCT trade_date FROM index_daily ORDER BY trade_date DESC LIMIT 30")]
+    if not days:
+        return None
+    hist: dict[str, dict[str, float]] = {}
+    for n, d, c in _conn.execute(f"SELECT index_name, trade_date, close FROM index_daily WHERE trade_date IN ({','.join('?' * len(days))})", days):
+        hist.setdefault(n, {})[d] = c
+    back = lambda k: days[k] if len(days) > k else None  # noqa: E731
+    out = {"trade_date": days[0], "broad": [], "sector": [], "vix": None, "history_days": len(days)}
+    for r in db.rows(_conn, "SELECT * FROM index_daily WHERE trade_date=?", (days[0],)):
+        b = _bucket(r["index_name"])
+        if not b:
+            continue
+        h = hist.get(r["index_name"], {})
+        chg = lambda d: round(100 * (r["close"] / h[d] - 1), 2) if d and h.get(d) and r["close"] else None  # noqa: E731
+        item = {"name": r["index_name"], "close": r["close"], "pct_change": r["pct_change"], "chg_1w": chg(back(5)),
+                "chg_1m": chg(back(21)), "pe": r["pe"], "pb": r["pb"], "div_yield": r["div_yield"], "turnover_cr": r["turnover_cr"]}
+        if b == "vix":
+            out["vix"] = item
+        else:
+            out[b].append(item)
+    out["sector"].sort(key=lambda x: -(x["pct_change"] or 0))
+    out["broad"].sort(key=lambda x: BROAD.index(x["name"]))
+    return out
+
+
 @app.get("/market")
 def market(index: str = "NIFTY 500", top: int = 10):
     if not _has("index_snapshot"):

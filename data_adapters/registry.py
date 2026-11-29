@@ -39,6 +39,7 @@ DEFAULT_CHAINS: dict[str, list[str]] = {
     "insider_trades": ["nse_institutional"],
     "macro": ["macro"],
     "index_snapshot": ["nse_marketwatch"],
+    "index_close": ["nse_archives"],
 }
 
 

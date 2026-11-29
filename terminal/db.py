@@ -156,6 +156,14 @@ CREATE TABLE IF NOT EXISTS macro (
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
+CREATE TABLE IF NOT EXISTS index_daily (          -- every NSE index, daily close + valuation (ind_close_all)
+    index_name  TEXT NOT NULL,
+    trade_date  TEXT NOT NULL,
+    open REAL, high REAL, low REAL, close REAL, pts_change REAL, pct_change REAL,
+    volume REAL, turnover_cr REAL, pe REAL, pb REAL, div_yield REAL,
+    PRIMARY KEY (index_name, trade_date)
+);
+
 CREATE TABLE IF NOT EXISTS latest_close (        -- last close of EVERY listed equity (for yields etc.)
     symbol TEXT PRIMARY KEY,
     date   TEXT NOT NULL,

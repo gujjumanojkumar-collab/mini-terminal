@@ -87,9 +87,46 @@ def parse_udiff(raw: bytes | str, expected: date | None = None, series=EQUITY_SE
     return out.reset_index(drop=True)
 
 
+IND_CLOSE_URL = ARCHIVES + "/content/indices/ind_close_all_{d:%d%m%Y}.csv"
+
+
+def _num_or_none(v) -> float | None:
+    t = str(v if v is not None else "").replace(",", "").strip()
+    if t in ("", "-", "nan", "NaN", "NA"):
+        return None
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def parse_ind_close_all(raw: bytes | str, expected: date | None = None) -> list[dict]:
+    """NSE's daily all-indices file: close, change, turnover and P/E, P/B, dividend yield for ~100 indices."""
+    text = raw.decode("utf-8-sig", "replace") if isinstance(raw, bytes) else raw
+    df = pd.read_csv(io.StringIO(text), dtype=str)
+    df.columns = [c.strip() for c in df.columns]
+    need = {"Index Name", "Index Date", "Closing Index Value"}
+    if not need <= set(df.columns):
+        raise AdapterError(f"unexpected ind_close_all columns: {list(df.columns)[:6]}")
+    out = []
+    for r in df.to_dict("records"):
+        d = pd.to_datetime(str(r["Index Date"]).strip(), dayfirst=True, errors="coerce")
+        if pd.isna(d):
+            continue
+        if expected is not None and d.date() != expected:
+            raise StaleFileError(f"asked for {expected}, index file is for {d.date()}")
+        g = lambda k: _num_or_none(r.get(k))  # noqa: E731
+        out.append({"index_name": str(r["Index Name"]).strip().upper(), "trade_date": d.date().isoformat(),
+                    "open": g("Open Index Value"), "high": g("High Index Value"), "low": g("Low Index Value"),
+                    "close": g("Closing Index Value"), "pts_change": g("Points Change"), "pct_change": g("Change(%)"),
+                    "volume": g("Volume"), "turnover_cr": g("Turnover (Rs. Cr.)"), "pe": g("P/E"), "pb": g("P/B"),
+                    "div_yield": g("Div Yield")})
+    return out
+
+
 class NSEArchivesAdapter(BaseAdapter):
     name = "nse_archives"
-    capabilities = ("eod_prices", "delivery")
+    capabilities = ("eod_prices", "delivery", "index_close")
 
     def eod(self, d: date) -> pd.DataFrame:
         """All equities for one trading day. Raises NotAvailable on holidays / before publication."""
@@ -151,6 +188,20 @@ class NSEArchivesAdapter(BaseAdapter):
             self.cache.put(self.name + "_udiff", key, raw, url=url, rows=len(df), suffix=".csv")
             return df
         return parse_udiff(raw, expected=d)
+
+    def index_close(self, d: date) -> list[dict]:
+        """All NSE indices for one day (cached forever; validated against the requested date)."""
+        if d.weekday() >= 5:
+            raise NotAvailable(f"{d} is a weekend")
+        key = f"ind_{d:%Y%m%d}"
+        raw = self.cache.get(self.name, key, suffix=".csv")
+        if raw is None:
+            url = IND_CLOSE_URL.format(d=d)
+            raw = self.http.get(url).content
+            rows = parse_ind_close_all(raw, expected=d)
+            self.cache.put(self.name, key, raw, url=url, rows=len(rows), suffix=".csv")
+            return rows
+        return parse_ind_close_all(raw, expected=d)
 
     def eod_range(self, start: date, end: date, symbols: set[str] | None = None, on_day=None) -> pd.DataFrame:
         frames, d = [], start

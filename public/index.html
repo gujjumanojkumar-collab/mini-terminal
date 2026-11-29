@@ -68,6 +68,11 @@ main section:not([hidden]){animation:rise .35s ease-out}
 .hero .meta a{display:inline-block;margin-top:6px}
 @media (max-width:760px){.hero{grid-template-columns:1fr}.hero .meta{text-align:left}}
 .spark{display:block}
+.heat{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.tile{border-radius:10px;padding:10px 12px;border:1px solid rgba(255,255,255,.06);min-height:78px;display:flex;flex-direction:column;justify-content:space-between}
+.tile .nm{font:600 12.5px/1.2 "Space Grotesk",system-ui,sans-serif;color:#E6E8EB;letter-spacing:.3px}
+.tile .pc{font:700 18px/1.2 "Space Grotesk",system-ui,sans-serif}
+.tile .sub{font-size:11px;color:rgba(230,232,235,.75)}
 .chip{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11.5px;font-weight:600;border:1px solid var(--line);color:var(--muted)}
 .chip.hot{border-color:rgba(255,107,107,.5);color:#FFB3B3;background:rgba(255,107,107,.08)}
 .chip.soon{border-color:rgba(255,176,32,.5);color:#FFD07A;background:rgba(255,176,32,.08)}
@@ -190,6 +195,15 @@ footer{padding:16px;color:var(--muted);font-size:12px;text-align:center}
   </section>
 
   <section id="market" data-title="Market" hidden>
+    <div class="card" id="secCard" hidden style="margin-bottom:16px">
+      <h2 id="secTitle">Sectors today</h2>
+      <div class="kpis" id="broadKpis"></div>
+      <div class="heat" id="secHeat"></div>
+      <div class="legend" style="margin-top:10px"><span><i style="background:rgba(255,107,107,.6)"></i>falling</span>
+        <span><i style="background:#2A323C"></i>flat</span><span><i style="background:rgba(61,214,140,.6)"></i>rising</span>
+        <span>· tile shows today, 1-month change and P/E</span></div>
+      <div class="tbl" style="margin-top:10px"><table id="secTbl"></table></div>
+    </div>
     <div class="card"><h2 id="mkTitle">NIFTY 500</h2><div class="kpis" id="mkKpis"></div>
       <div id="mkBreadth"></div><p class="note" id="mkNote"></p></div>
     <div class="grid" style="margin-top:16px">
@@ -460,7 +474,35 @@ async function loadAlerts() {
 loaders.alerts = loadAlerts;
 ["alType", "alYield", "alN500", "alWatch", "alPassed"].forEach(id => $("#" + id).addEventListener("change", loadAlerts));
 
+function heatBg(v) {
+  if (v == null || Math.abs(v) < 0.05) return "#222b35";
+  const a = (Math.min(Math.abs(v), 3) / 3) * 0.55 + 0.1;
+  return v > 0 ? `rgba(61,214,140,${a.toFixed(2)})` : `rgba(255,107,107,${a.toFixed(2)})`;
+}
+async function loadSectors() {
+  try {
+    const x = await api("/sectors");
+    if (!x || !x.sector.length) return;
+    $("#secTitle").textContent = `Sectors · ${x.trade_date}`;
+    const k = x.broad.filter(b => ["NIFTY 50", "NIFTY NEXT 50", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250"].includes(b.name));
+    $("#broadKpis").innerHTML = k.map(b => `<div class="kpi"><small>${esc(b.name)}</small><b>${fmt(b.close)}</b>
+        <small class="${cls(b.pct_change)}">${arrow(b.pct_change)}% today</small>${b.pe ? `<small> · P/E ${fmt(b.pe, 1)}</small>` : ""}</div>`).join("")
+      + (x.vix ? `<div class="kpi" style="border-left-color:#A778FF"><small>INDIA VIX (fear gauge)</small><b>${fmt(x.vix.close)}</b>
+        <small class="${cls(-(x.vix.pct_change || 0))}">${arrow(x.vix.pct_change)}%</small></div>` : "");
+    $("#secHeat").innerHTML = x.sector.map(t => `<div class="tile" style="background:${heatBg(t.pct_change)}"
+        title="${esc(t.name)}: ${fmt(t.pct_change)}% today · 1W ${fmt(t.chg_1w)}% · 1M ${fmt(t.chg_1m)}% · P/E ${fmt(t.pe, 1)} · P/B ${fmt(t.pb, 2)} · yield ${fmt(t.div_yield, 2)}%">
+        <span class="nm">${esc(t.name.replace(/^NIFTY /, ""))}</span><span class="pc">${arrow(t.pct_change)}%</span>
+        <span class="sub">1M ${t.chg_1m == null ? "—" : (t.chg_1m >= 0 ? "+" : "") + fmt(t.chg_1m) + "%"} · P/E ${fmt(t.pe, 1)}</span></div>`).join("");
+    table($("#secTbl"), [{h: "Sector", f: t => esc(t.name.replace(/^NIFTY /, ""))}, {h: "Close", num: 1, f: t => fmt(t.close)},
+      {h: "Today", num: 1, f: t => arrow(t.pct_change), c: t => cls(t.pct_change)}, {h: "1 week", num: 1, f: t => fmt(t.chg_1w), c: t => cls(t.chg_1w)},
+      {h: "1 month", num: 1, f: t => fmt(t.chg_1m), c: t => cls(t.chg_1m)}, {h: "P/E", num: 1, f: t => fmt(t.pe, 1)},
+      {h: "P/B", num: 1, f: t => fmt(t.pb, 2)}, {h: "Div yield %", num: 1, f: t => fmt(t.div_yield, 2)}], x.sector);
+    $("#secCard").hidden = false;
+  } catch (e) { /* sectors are optional: keep the rest of the tab working */ }
+}
+
 loaders.market = async () => {
+  loadSectors();
   try {
     const m = await api("/market?index=" + encodeURIComponent("NIFTY 500"));
     if (!m) { $("#mkNote").textContent = "No market snapshot yet. It arrives with the next data collection, or drop an NSE Market Watch CSV into imports/marketwatch/."; return; }

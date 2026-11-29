@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from data_adapters.base import HttpClient, HostRateLimiter  # noqa: E402
 from data_adapters.nse_session import NSESession  # noqa: E402
 
-SYM = (sys.argv[1] if len(sys.argv) > 1 else "ITC").upper()
+SYM = (next((a for a in sys.argv[1:] if not a.startswith("--")), "ITC")).upper()
 nse = NSESession()
 http = HttpClient(limiter=HostRateLimiter(2.0, 3.0))
 today = date.today()
@@ -76,3 +76,17 @@ def ind_close():
 show("ind_close_all (NSE archives)", ind_close)
 show("niftyindices NIFTY 500 list", lambda: (lambda t: {"lines": len(t.splitlines()), "header": t.splitlines()[0], "row1": t.splitlines()[1]})(
     http.get("https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv").text))
+
+
+if "--detail" in sys.argv:
+    def full(path, params=None, pick=lambda d: d):
+        d = pick(nse.get_json(path, params))
+        return d
+    show(f"results-comparision {SYM} FULL first record", lambda: full("/api/results-comparision", {"symbol": SYM}, lambda d: d["resCmpData"][0]))
+    show(f"results-comparision {SYM} periods", lambda: full("/api/results-comparision", {"symbol": SYM},
+         lambda d: [{k: r.get(k) for k in r if any(x in k for x in ("dt", "date", "period", "qtr", "type", "audit", "con"))} for r in d["resCmpData"]]))
+    show("ipo-current-issue FULL", lambda: full("/api/ipo-current-issue"))
+    show("all-upcoming-issues FULL", lambda: full("/api/all-upcoming-issues", {"category": "ipo"}))
+    show("public-past-issues first 2", lambda: full("/api/public-past-issues", {
+        "from_date": (today - timedelta(days=30)).strftime("%d-%m-%Y"), "to_date": today.strftime("%d-%m-%Y"), "security_type": "all"}, lambda d: d[:2]))
+    show("pre-open ALL first record", lambda: full("/api/market-data-pre-open", {"key": "ALL"}, lambda d: d["data"][0]))
