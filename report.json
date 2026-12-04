@@ -1,0 +1,137 @@
+{
+  "stage": "cloud",
+  "collector": "github-actions",
+  "started_at": "2026-12-04T16:37:06+00:00",
+  "symbols": [
+    "COALINDIA",
+    "NTPC",
+    "ITC",
+    "SBIN",
+    "HDFCBANK",
+    "RELIANCE",
+    "INFY",
+    "TCS"
+  ],
+  "steps": [
+    {
+      "step": "eod_delivery",
+      "source": "NSE archives: bhavcopy + delivery %",
+      "status": "ok",
+      "result": 40,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.2
+    },
+    {
+      "step": "adjusted",
+      "source": "yfinance adjusted candles",
+      "status": "ok",
+      "result": {
+        "COALINDIA": 247,
+        "HDFCBANK": 247,
+        "INFY": 247,
+        "ITC": 247,
+        "NTPC": 247,
+        "RELIANCE": 247,
+        "SBIN": 247,
+        "TCS": 247
+      },
+      "warnings": [],
+      "error": null,
+      "seconds": 0.0
+    },
+    {
+      "step": "corporate_actions",
+      "source": "NSE corporate actions + board meetings",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 8.5
+    },
+    {
+      "step": "filings",
+      "source": "NSE XBRL results + NSE/BSE PDFs",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 23.9
+    },
+    {
+      "step": "institutional",
+      "source": "Bulk/block deals, FII/DII, insider",
+      "status": "ok",
+      "result": {
+        "deals": 0,
+        "fii_dii": 2,
+        "insider": 0
+      },
+      "warnings": [],
+      "error": null,
+      "seconds": 8.2
+    },
+    {
+      "step": "macro",
+      "source": "RBI / MoSPI",
+      "status": "ok",
+      "result": 3,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.0
+    },
+    {
+      "step": "sectors",
+      "source": "NSE all-indices file (sectors, P/E, P/B, yield)",
+      "status": "ok",
+      "result": 766,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.3
+    },
+    {
+      "step": "ipos",
+      "source": "NSE IPOs (open, upcoming, recently listed)",
+      "status": "ok",
+      "result": 20,
+      "warnings": [],
+      "error": null,
+      "seconds": 7.3
+    },
+    {
+      "step": "market_watch",
+      "source": "NSE NIFTY 500 market watch (API + imports/)",
+      "status": "ok",
+      "result": {
+        "files": 502,
+        "NIFTY 500": 499
+      },
+      "warnings": [],
+      "error": null,
+      "seconds": 4.3
+    },
+    {
+      "step": "summaries",
+      "source": "Jarvis 3-bullet filing summaries",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.0
+    }
+  ],
+  "rows": {
+    "price_bars": 192,
+    "adj_bars": 5928,
+    "dividend_calendar": 168,
+    "filings": 48,
+    "deals": 1082,
+    "fii_dii": 12,
+    "insider_trades": 111,
+    "macro": 8,
+    "index_snapshot": 2997,
+    "index_daily": 5627,
+    "ipos": 20
+  },
+  "finished_at": "2026-12-04T16:37:59+00:00"
+}
