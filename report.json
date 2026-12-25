@@ -1,0 +1,142 @@
+{
+  "stage": "cloud",
+  "collector": "github-actions",
+  "started_at": "2026-12-25T16:19:38+00:00",
+  "symbols": [
+    "COALINDIA",
+    "NTPC",
+    "ITC",
+    "SBIN",
+    "HDFCBANK",
+    "RELIANCE",
+    "INFY",
+    "TCS"
+  ],
+  "steps": [
+    {
+      "step": "eod_delivery",
+      "source": "NSE archives: bhavcopy + delivery %",
+      "status": "ok",
+      "result": 32,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.6
+    },
+    {
+      "step": "adjusted",
+      "source": "yfinance adjusted candles",
+      "status": "partial",
+      "result": {
+        "COALINDIA": 38,
+        "HDFCBANK": 38,
+        "INFY": 38,
+        "ITC": 38,
+        "NTPC": 38,
+        "RELIANCE": 38,
+        "SBIN": 38,
+        "TCS": 38
+      },
+      "warnings": [
+        "yfinance.adjusted_daily failed, trying next source: yfinance COALINDIA.BO: Price repair (repair=True) requires scikit-learn. Install with: pip install 'yfinance[repair]'",
+        "adjusted COALINDIA via yfinance failed (adjusted_prices.adjusted_daily failed on all sources: yfinance: yfinance COALINDIA.BO: Price repair (repair=True) requires scikit-learn. Install with: pip install 'yfinance[repair]'); using local split/bonus adjustment",
+        "yfinance.adjusted_daily failed, trying next source: yfinance HDFCBANK.BO: Price repair (repair=True) requires scikit-learn. Install with: pip install 'yfinance[repair]'",
+        "adjusted HDFCBANK via yfinance failed (adjusted_prices.adjusted_daily failed on all sources: yfinance: yfinance HDFCBANK.BO: Price repair (repair=True) requires scikit-learn. Install with: pip install 'yfinance[repair]'); using local split/bonus adjustment"
+      ],
+      "error": null,
+      "seconds": 280.3
+    },
+    {
+      "step": "corporate_actions",
+      "source": "NSE corporate actions + board meetings",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 7.8
+    },
+    {
+      "step": "filings",
+      "source": "NSE XBRL results + NSE/BSE PDFs",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 21.9
+    },
+    {
+      "step": "institutional",
+      "source": "Bulk/block deals, FII/DII, insider",
+      "status": "ok",
+      "result": {
+        "deals": 0,
+        "fii_dii": 2,
+        "insider": 0
+      },
+      "warnings": [],
+      "error": null,
+      "seconds": 7.6
+    },
+    {
+      "step": "macro",
+      "source": "RBI / MoSPI",
+      "status": "ok",
+      "result": 3,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.0
+    },
+    {
+      "step": "sectors",
+      "source": "NSE all-indices file (sectors, P/E, P/B, yield)",
+      "status": "ok",
+      "result": 656,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.4
+    },
+    {
+      "step": "ipos",
+      "source": "NSE IPOs (open, upcoming, recently listed)",
+      "status": "ok",
+      "result": 36,
+      "warnings": [],
+      "error": null,
+      "seconds": 7.1
+    },
+    {
+      "step": "market_watch",
+      "source": "NSE NIFTY 500 market watch (API + imports/)",
+      "status": "ok",
+      "result": {
+        "files": 502,
+        "NIFTY 500": 498
+      },
+      "warnings": [],
+      "error": null,
+      "seconds": 6.0
+    },
+    {
+      "step": "summaries",
+      "source": "Jarvis 3-bullet filing summaries",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.0
+    }
+  ],
+  "rows": {
+    "price_bars": 304,
+    "adj_bars": 5928,
+    "dividend_calendar": 444,
+    "filings": 49,
+    "deals": 3654,
+    "fii_dii": 40,
+    "insider_trades": 276,
+    "macro": 23,
+    "index_snapshot": 9969,
+    "index_daily": 7786,
+    "ipos": 48
+  },
+  "finished_at": "2026-12-25T16:25:10+00:00"
+}
