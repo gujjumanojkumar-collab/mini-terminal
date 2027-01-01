@@ -1,0 +1,147 @@
+{
+  "stage": "cloud",
+  "collector": "github-actions",
+  "started_at": "2027-01-01T21:49:37+00:00",
+  "symbols": [
+    "COALINDIA",
+    "NTPC",
+    "ITC",
+    "SBIN",
+    "HDFCBANK",
+    "RELIANCE",
+    "INFY",
+    "TCS"
+  ],
+  "steps": [
+    {
+      "step": "eod_delivery",
+      "source": "NSE archives: bhavcopy + delivery %",
+      "status": "ok",
+      "result": 40,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.1
+    },
+    {
+      "step": "adjusted",
+      "source": "yfinance adjusted candles",
+      "status": "partial",
+      "result": {
+        "COALINDIA": 43,
+        "HDFCBANK": 43,
+        "INFY": 43,
+        "ITC": 43,
+        "NTPC": 43,
+        "RELIANCE": 43,
+        "SBIN": 43,
+        "TCS": 43
+      },
+      "warnings": [
+        "yfinance.adjusted_daily failed, trying next source: yfinance COALINDIA.BO: Price repair (repair=True) requires scikit-learn. Install with: pip install 'yfinance[repair]'",
+        "adjusted COALINDIA via yfinance failed (adjusted_prices.adjusted_daily failed on all sources: yfinance: yfinance COALINDIA.BO: Price repair (repair=True) requires scikit-learn. Install with: pip install 'yfinance[repair]'); using local split/bonus adjustment",
+        "yfinance.adjusted_daily failed, trying next source: yfinance HDFCBANK.BO: Price repair (repair=True) requires scikit-learn. Install with: pip install 'yfinance[repair]'",
+        "adjusted HDFCBANK via yfinance failed (adjusted_prices.adjusted_daily failed on all sources: yfinance: yfinance HDFCBANK.BO: Price repair (repair=True) requires scikit-learn. Install with: pip install 'yfinance[repair]'); using local split/bonus adjustment"
+      ],
+      "error": null,
+      "seconds": 280.2
+    },
+    {
+      "step": "corporate_actions",
+      "source": "NSE corporate actions + board meetings",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.0
+    },
+    {
+      "step": "filings",
+      "source": "NSE XBRL results + NSE/BSE PDFs",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 26.3
+    },
+    {
+      "step": "institutional",
+      "source": "Bulk/block deals, FII/DII, insider",
+      "status": "partial",
+      "result": {
+        "deals": 0,
+        "fii_dii": 2,
+        "insider": 0
+      },
+      "warnings": [
+        "nsepython fallback failed: nsefetch: NSE returned a non-JSON body (length=22087) for https://www.nseindia.in/api/corporate-sast-reg29?index=equities&from_date=28-12-2026&to_date=02-01-2027"
+      ],
+      "error": null,
+      "seconds": 13.7
+    },
+    {
+      "step": "macro",
+      "source": "RBI / MoSPI",
+      "status": "ok",
+      "result": 3,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.0
+    },
+    {
+      "step": "sectors",
+      "source": "NSE all-indices file (sectors, P/E, P/B, yield)",
+      "status": "ok",
+      "result": 755,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.1
+    },
+    {
+      "step": "ipos",
+      "source": "NSE IPOs (open, upcoming, recently listed)",
+      "status": "error",
+      "result": null,
+      "warnings": [
+        "nsepython fallback failed: nsefetch: NSE returned a non-JSON body (length=22087) for https://www.nseindia.in/api/public-past-issues?from_date=12-12-2026&to_date=02-01-2027&security_type=all",
+        "nse_ipo.ipos failed, trying next source: NSE /api/public-past-issues: Expecting value: line 2 column 1 (char 1)"
+      ],
+      "error": "AdapterError: ipos.ipos failed on all sources: nse_ipo: NSE /api/public-past-issues: Expecting value: line 2 column 1 (char 1)",
+      "seconds": 2.9
+    },
+    {
+      "step": "market_watch",
+      "source": "NSE NIFTY 500 market watch (API + imports/)",
+      "status": "ok",
+      "result": {
+        "files": 502,
+        "NIFTY 500": 501
+      },
+      "warnings": [],
+      "error": null,
+      "seconds": 4.5
+    },
+    {
+      "step": "summaries",
+      "source": "Jarvis 3-bullet filing summaries",
+      "status": "nothing new",
+      "result": 0,
+      "warnings": [],
+      "error": null,
+      "seconds": 0.0
+    }
+  ],
+  "rows": {
+    "price_bars": 344,
+    "adj_bars": 5920,
+    "dividend_calendar": 580,
+    "filings": 49,
+    "deals": 4566,
+    "fii_dii": 50,
+    "insider_trades": 279,
+    "macro": 29,
+    "index_snapshot": 12463,
+    "index_daily": 8541,
+    "ipos": 48
+  },
+  "finished_at": "2027-01-01T21:55:05+00:00"
+}
